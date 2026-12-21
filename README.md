@@ -50,6 +50,16 @@ Složka jde založit až ve chvíli, kdy je datový disk.
 
 ![Sdílené složky, dokud není disk](obrazky/slozky.png)
 
+## Licence
+
+PISM je poskytován zdarma pod vlastní licencí GrosiStudia License.
+
+Software může kdokoliv zdarma stáhnout, instalovat a používat. Zdrojový kód je veřejně dostupný k nahlížení a studijním účelům.
+
+Úpravy zdrojového kódu, vytváření odvozených verzí, forků a další distribuce softwaru nejsou bez předchozího písemného souhlasu GrosiStudia povoleny.
+
+Plné znění licence najdete v souboru [LICENSE](LICENSE).
+
 ---
 
 **Current version 1.2, released 31 October 2026.**
@@ -100,3 +110,12 @@ The system card is only the one the system runs on. A connected disk is not ther
 A folder can be created only once there is a data disk.
 
 ![Shared folders, while there is no disk](obrazky/slozky.png)
+## License
+
+PISM is provided free of charge under the custom GrosiStudia License.
+
+Anyone may download, install and use the software free of charge. The source code is publicly available for viewing and educational purposes.
+
+Modifying the source code, creating derivative works or forks, and redistributing the software are not permitted without prior written permission from GrosiStudia.
+
+The full license text is available in the [LICENSE](LICENSE) file.
