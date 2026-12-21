@@ -436,6 +436,7 @@
     "Větrák": "Fan",
     "neznámé": "unknown",
     "eMMC": "eMMC",
+    "SD karta": "SD card",
     "Systémový disk": "System disk",
     "Na tomto zařízení není dostupné.": "This is not available on this device.",
     "Na tomto Raspberry Pi 4 se točí podle teploty.": "On this Raspberry Pi 4 it spins according to the temperature.",

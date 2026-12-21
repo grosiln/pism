@@ -6,6 +6,80 @@ hlaska() {
   printf '%s\n%s\n' "$1" "$2"
 }
 
+zastav_kartu() {
+  hlaska "Kartu se nepodařilo roztáhnout na plnou kapacitu. Instalace se zastavila. PISM se nenainstalovalo." "The card could not be expanded to its full capacity. The installation stopped. PISM was not installed."
+  exit 1
+}
+
+roztahni_kartu() {
+  case "$MODEL" in
+    *"Raspberry Pi"*) ;;
+    *) return 0 ;;
+  esac
+
+  if ! command -v findmnt >/dev/null 2>&1 || ! command -v lsblk >/dev/null 2>&1 || ! command -v sfdisk >/dev/null 2>&1 || ! command -v resize2fs >/dev/null 2>&1; then
+    zastav_kartu
+  fi
+
+  local zdroj disk jmeno cislo velikost typ posledni
+  local disk_bajty start sektory konec volne
+  zdroj="$(findmnt -n -o SOURCE / || true)"
+  zdroj="$(readlink -f "$zdroj" 2>/dev/null || true)"
+  case "$zdroj" in
+    /dev/mmcblk*p[0-9]*) ;;
+    *)
+      hlaska "Systém neběží z karty. Karta se nerozšiřuje." "The system is not running from the card. The card is not expanded."
+      return 0
+      ;;
+  esac
+
+  jmeno="$(basename "$zdroj")"
+  disk="/dev/$(lsblk -n -o PKNAME "$zdroj")"
+  cislo="$(cat "/sys/class/block/$jmeno/partition")"
+  velikost="$(lsblk -dn -o SIZE "$disk" | tr -d ' ')"
+  hlaska "Systémová karta má $velikost." "The system card is $velikost."
+
+  typ="$(findmnt -n -o FSTYPE / || true)"
+  if [ "$typ" != "ext4" ]; then
+    zastav_kartu
+  fi
+
+  posledni="$(lsblk -ln -o NAME,TYPE "$disk" | awk '$2 == "part" { jmeno = $1 } END { print jmeno }')"
+  if [ "$posledni" != "$jmeno" ]; then
+    zastav_kartu
+  fi
+
+  disk_bajty="$(lsblk -bdn -o SIZE "$disk")"
+  start="$(cat "/sys/class/block/$jmeno/start")"
+  sektory="$(cat "/sys/class/block/$jmeno/size")"
+  konec=$((start + sektory))
+  volne=$((disk_bajty / 512 - konec))
+  if [ "$volne" -lt 65536 ]; then
+    hlaska "Karta už má plnou kapacitu." "The card already has its full capacity."
+    return 0
+  fi
+
+  hlaska "Rozšiřuji kartu na plnou kapacitu." "Expanding the card to its full capacity."
+  if ! printf ', +\n' | sfdisk --force --no-reread -N "$cislo" "$disk" >/dev/null; then
+    zastav_kartu
+  fi
+  partx -u "$disk" >/dev/null 2>&1 || blockdev --rereadpt "$disk" >/dev/null 2>&1 || true
+  if command -v udevadm >/dev/null 2>&1; then
+    udevadm settle >/dev/null 2>&1 || true
+  fi
+
+  sektory="$(cat "/sys/class/block/$jmeno/size")"
+  konec=$((start + sektory))
+  volne=$((disk_bajty / 512 - konec))
+  if [ "$volne" -ge 65536 ]; then
+    zastav_kartu
+  fi
+  if ! resize2fs "$zdroj" >/dev/null; then
+    zastav_kartu
+  fi
+  hlaska "Karta je roztažená na plnou kapacitu." "The card is expanded to its full capacity."
+}
+
 if [ "$(id -u)" -ne 0 ]; then
   hlaska "Spusť tu větu znovu se sudo na začátku." "Run that sentence again with sudo at the beginning."
   exit 1
@@ -59,6 +133,8 @@ elif [ "$VETEV" = "pism" ]; then
 else
   hlaska "Tohle je běžný 64bitový počítač. Připravím PISM pro x86-64." "This is an ordinary 64-bit computer. PISM for x86-64 will be prepared."
 fi
+
+roztahni_kartu
 
 hlaska "Instaluji potřebné balíčky. Je potřeba internet." "Installing the needed packages. Internet is required."
 export DEBIAN_FRONTEND=noninteractive

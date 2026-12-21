@@ -18,7 +18,7 @@ def texty():
             "nazev": "Disky",
             "odstavce": [
                 "Karty jsou pod sebou. Systémový disk, každý datový disk a zrcadlo mají každá vlastní kartu. Pod nimi je Přidat disk a BETA RAID.",
-                "Způsob připojení je jen informace. Může být USB, SATA, NVMe, SAS, eMMC, nebo neznámé. Podle něj se disk nevyřazuje.",
+                "Způsob připojení je jen informace. Může být USB, SATA, NVMe, SAS, SD karta, eMMC, nebo neznámé. Podle něj se disk nevyřazuje.",
                 "Systémový disk je jen informace. Pozná se podle toho, že na něm běží systém, ne podle jména. Ukáže volné místo. Odebrat ani Formát u něj není a sdílená složka na něj nejde.",
                 "Datový disk ukáže model, velikost, způsob připojení a volné místo. Když je datových disků víc, každý má vlastní kartu.",
                 "Odebrat disk vyřadí z PISM. Složky na něm ze seznamu zmizí. V okně je zaškrtnutí Smazat data na disku. Bez zaškrtnutí data na disku zůstanou a jiný Linux je přečte přímo. Se zaškrtnutím se data smažou. Potvrzení je ODEBRAT.",

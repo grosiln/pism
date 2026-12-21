@@ -107,6 +107,8 @@ def _popis_pripojeni(tran):
     nazvy = {"usb": "USB", "sata": "SATA", "ata": "SATA", "nvme": "NVMe", "sas": "SAS", "mmc": "eMMC", "ide": "IDE"}
     if not text:
         return "neznámé"
+    if text == "mmc" and VETEV == "arm" and "Raspberry Pi" in _model_stroje():
+        return "SD karta"
     return nazvy.get(text, text)
 
 
@@ -347,7 +349,7 @@ def disky():
     except StrojChyba as chyba:
         vic_disku = "víc disků" in str(chyba)
     for polozka in _blokova():
-        if polozka.get("type") != "disk":
+        if polozka.get("type") != "disk" or not _je_jmeno_disku(polozka.get("name")):
             continue
         systemovy = _je_system(polozka)
         je_datovy = datovy is not None and polozka.get("name") == datovy.get("name")

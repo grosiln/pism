@@ -68,6 +68,8 @@ def main():
     lvm = disk("sdd", "sata", [oddil("sdd1", "", "LVM2_member")])
     cekej(not stroj._vhodny_kandidat(lvm, prazdne), "LVM se nemá nabízet ke smazání")
     cekej(not stroj._vhodny_kandidat(disk("loop0", "usb"), prazdne), "loop se nemá nabízet")
+    cekej(not stroj._vhodny_kandidat(disk("zram0", ""), prazdne), "zram se nemá nabízet")
+    cekej(not stroj._je_jmeno_disku("zram0"), "zram není skutečný disk")
     cekej(not stroj._vhodny_kandidat(disk("sda", "sata", velikost=0), prazdne), "Prázdná velikost se nemá nabízet")
 
     cekej(stroj._oddil({"name": "sda"}) == "/dev/sda1", "Oddíl SATA")
@@ -75,6 +77,7 @@ def main():
     cekej(stroj._oddil({"name": "mmcblk0"}) == "/dev/mmcblk0p1", "Oddíl eMMC")
     cekej(stroj._popis_pripojeni("") == "neznámé", "Prázdné připojení")
     cekej(stroj._popis_pripojeni("nvme") == "NVMe", "Popis NVMe")
+    cekej(stroj._popis_pripojeni("mmc") == "eMMC", "Mimo Raspberry Pi zůstane eMMC")
     cekej(stroj.slozka_programu() == "pism", "ARM bere složku pism")
     cekej(raid._rodic_disku("sda1") == "sda", "Rodič SATA")
     cekej(raid._rodic_disku("nvme0n1p1") == "nvme0n1", "Rodič NVMe")
@@ -84,6 +87,7 @@ def main():
     cekej(stroj._totoznost(stejne) == ("sdb", "ABC", "wwn1", "10"), "Totožnost disku")
 
     preklad = (Path(__file__).resolve().parent / "pism" / "web" / "preklad.js").read_text(encoding="utf-8")
+    cekej('"SD karta": "SD card"' in preklad, "Chybí angličtina pro SD kartu")
     for cast in napoveda.texty()["casti"]:
         if f'"{cast["nazev"]}"' not in preklad and cast["nazev"] not in {"Síť", "Disky", "Zrcadlo", "Uživatelé", "Sdílené složky", "Služby", "Datum a čas", "Informace o systému", "Napájení", "Zavírání", "Aktualizace PISM", "GrosiStudio", "Darovat"}:
             chyby.append("Chybí překlad názvu " + cast["nazev"])
