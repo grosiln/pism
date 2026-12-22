@@ -1,4 +1,4 @@
-﻿The English version is below.
+The English version is below.
 
 # PISM
 
