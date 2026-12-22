@@ -1,4 +1,4 @@
-Níže je anglická verze.
+﻿The English version is below.
 
 # PISM
 
