@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """PISM: síť."""
 
+import os
 import re
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 import stroj
@@ -586,18 +588,99 @@ def wifi_site():
     return {"site": site}
 
 
+WIFI_SLOZKA = Path("/etc/NetworkManager/system-connections")
+
+
+def _wifi_hodnota(text):
+    return str(text or "").replace("\\", "\\\\").replace("\n", "").replace("\r", "")
+
+
+def _wifi_zabezpeceni(ssid):
+    try:
+        text = _beh(
+            ["nmcli", "-t", "-f", "SSID,SECURITY", "dev", "wifi", "list", "--rescan", "yes"],
+            cas=40,
+        ).stdout
+    except StrojChyba:
+        return ""
+    for radek in text.splitlines():
+        casti = _pole_nmcli(radek)
+        if casti and casti[0] == ssid:
+            return casti[1] if len(casti) > 1 else ""
+    return ""
+
+
+def _wifi_sprava_klice(zabezpeceni, heslo):
+    if not heslo:
+        return ""
+    text = str(zabezpeceni or "").upper()
+    if "WPA3" in text and "WPA2" not in text and "WPA1" not in text:
+        return "sae"
+    return "wpa-psk"
+
+
+def _wifi_soubor(ssid, heslo):
+    slozka = WIFI_SLOZKA
+    if not slozka.is_dir():
+        raise StrojChyba("K Wi-Fi se nepodařilo připojit.")
+    jmeno = "pism-" + re.sub(r"[^A-Za-z0-9_-]", "_", ssid)[:24]
+    soubor = slozka / (jmeno + ".nmconnection")
+    radky = [
+        "[connection]",
+        "id=" + jmeno,
+        "uuid=" + str(uuid.uuid4()),
+        "type=wifi",
+        "autoconnect=true",
+        "",
+        "[wifi]",
+        "mode=infrastructure",
+        "ssid=" + _wifi_hodnota(ssid),
+        "",
+    ]
+    zarizeni = wifi_rozhrani()
+    if zarizeni:
+        radky.insert(4, "interface-name=" + zarizeni)
+    sprava = _wifi_sprava_klice(_wifi_zabezpeceni(ssid), heslo)
+    if sprava:
+        radky.extend([
+            "[wifi-security]",
+            "key-mgmt=" + sprava,
+            "psk=" + _wifi_hodnota(heslo),
+            "",
+        ])
+    radky.extend([
+        "[ipv4]",
+        "method=auto",
+        "",
+        "[ipv6]",
+        "method=auto",
+        "",
+    ])
+    soubor.write_text("\n".join(radky), encoding="utf-8")
+    os.chmod(soubor, 0o600)
+    return jmeno, soubor
+
+
 def wifi_pripoj(ssid, heslo):
     ssid = str(ssid or "").strip()
     heslo = str(heslo or "")
     if not ssid or len(ssid) > 32:
         raise StrojChyba("Chybí jméno sítě.")
+    if any(znak in heslo for znak in ("\n", "\r", "\0")):
+        raise StrojChyba("K Wi-Fi se nepodařilo připojit.")
     _beh(["nmcli", "radio", "wifi", "on"])
+    soubor = None
     try:
-        if heslo:
-            _beh(["nmcli", "dev", "wifi", "connect", ssid, "password", heslo], cas=40)
-        else:
-            _beh(["nmcli", "dev", "wifi", "connect", ssid], cas=40)
-    except StrojChyba:
+        jmeno, soubor = _wifi_soubor(ssid, heslo)
+        _beh(["nmcli", "connection", "reload"], cas=20)
+        _beh(["nmcli", "connection", "up", jmeno], cas=40)
+    except (StrojChyba, OSError):
+        if soubor is not None:
+            try:
+                soubor.unlink()
+                subprocess.run(["nmcli", "connection", "reload"], capture_output=True)
+            except OSError:
+                pass
         raise StrojChyba("K Wi-Fi se nepodařilo připojit.")
     _zapamatuj_wifi()
     srovnej_sit()

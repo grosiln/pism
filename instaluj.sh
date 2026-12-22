@@ -139,7 +139,7 @@ roztahni_kartu
 hlaska "Instaluji potřebné balíčky. Je potřeba internet." "Installing the needed packages. Internet is required."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 samba smartmontools mdadm curl ca-certificates tar
+apt-get install -y python3 samba smartmontools mdadm curl ca-certificates tar openssl
 
 if [ "$VETRAK" = "1" ]; then
   if ! apt-get install -y python3-rpi.gpio; then
@@ -166,17 +166,44 @@ if [ ! -f "$ZDROJ/server.py" ]; then
   hlaska "Instalace nenašla program pro tenhle stroj. Nic dalšího se nemění." "The installation did not find the program for this computer. Nothing further was changed."
   exit 1
 fi
+KOREN="$TMP/pism-main"
+if [ ! -f "$KOREN/otisk.txt" ] || [ ! -f "$KOREN/otisk.sig" ] || [ ! -f "$ZDROJ/pism.pub" ]; then
+  hlaska "Instalace nenašla podpis PISM. Nic dalšího se nemění." "The installation did not find the PISM signature. Nothing further was changed."
+  exit 1
+fi
+if ! openssl dgst -sha256 -verify "$ZDROJ/pism.pub" -signature "$KOREN/otisk.sig" "$KOREN/otisk.txt" >/dev/null; then
+  hlaska "Podpis PISM nesedí. Nic dalšího se nemění." "The PISM signature does not match. Nothing further was changed."
+  exit 1
+fi
+while read -r otisk cesta; do
+  [ -z "${otisk:-}" ] && continue
+  case "$otisk" in \#*) continue ;; esac
+  cesta="${cesta#\*}"
+  if [ ! -f "$KOREN/$cesta" ] || [ "$(sha256sum "$KOREN/$cesta" | awk '{print $1}')" != "$otisk" ]; then
+    hlaska "Stažený PISM nesedí s podpisem. Nic dalšího se nemění." "The downloaded PISM does not match the signature. Nothing further was changed."
+    exit 1
+  fi
+done < "$KOREN/otisk.txt"
 
 hlaska "Připravuji služby." "Preparing the services."
-install -d -m 755 "$CIL" "$CIL/web" "$DATA"
+install -d -m 755 "$CIL" "$CIL/web"
+install -d -m 700 "$DATA"
 
 if [ -f /home/pi/pism/data/uzivatele.json ] && [ ! -f "$DATA/uzivatele.json" ]; then
   cp -a /home/pi/pism/data/. "$DATA/"
 fi
+chmod 700 "$DATA"
+if [ -f "$DATA/uzivatele.json" ]; then
+  chmod 600 "$DATA/uzivatele.json"
+fi
+UCTY_BYLY=0
+if [ -f "$DATA/uzivatele.json" ]; then
+  UCTY_BYLY=1
+fi
 
 for soubor in \
-  server.py stroj.py raid.py licence.py dar.py napoveda.py cas.py sdileni.py sit.py vetrak.py aktualizace.py \
-  pism-sit pism.service pism-vetrak.service pism-sit.service grosistudio-logo.png
+  server.py stroj.py raid.py dar.py napoveda.py cas.py sdileni.py sit.py vetrak.py aktualizace.py \
+  pomoc.py pism.pub pism-sit pism.service pism-web.service pism-pomoc.service pism-vetrak.service pism-sit.service grosistudio-logo.png
 do
   if [ -f "$ZDROJ/$soubor" ]; then
     install -m 644 "$ZDROJ/$soubor" "$CIL/$soubor"
@@ -185,19 +212,40 @@ done
 if [ -f "$CIL/pism-sit" ]; then
   chmod 755 "$CIL/pism-sit"
 fi
+rm -f "$CIL/licence.py" "$CIL/licence_klic.py"
 
 for soubor in index.html app.js style.css preklad.js; do
   install -m 644 "$ZDROJ/web/$soubor" "$CIL/web/$soubor"
 done
 
 groupadd -f pism
+groupadd -f --system pism-web
+if ! id pism-web >/dev/null 2>&1; then
+  useradd --system --gid pism-web --home /var/lib/pism --shell /usr/sbin/nologin pism-web
+fi
+chown -R pism-web:pism-web "$DATA"
+chmod 700 "$DATA"
+if [ -d /etc/ssh ]; then
+  mkdir -p /etc/ssh/sshd_config.d
+  printf '%s\n' "# pism" "DenyGroups pism" > /etc/ssh/sshd_config.d/pism.conf
+  chmod 644 /etc/ssh/sshd_config.d/pism.conf
+  if [ -f /etc/ssh/sshd_config ] && ! grep -q 'sshd_config.d' /etc/ssh/sshd_config && ! grep -q 'DenyGroups pism' /etc/ssh/sshd_config; then
+    printf '\n%s\n' "# pism" "DenyGroups pism" >> /etc/ssh/sshd_config
+  fi
+  systemctl reload ssh >/dev/null 2>&1 || true
+fi
 
 install -m 755 "$CIL/pism-sit" /usr/local/sbin/pism-sit
 if [ -d /etc/NetworkManager/dispatcher.d ]; then
   install -m 755 "$CIL/pism-sit" /etc/NetworkManager/dispatcher.d/99-pism-sit
 fi
 
-install -m 644 "$CIL/pism.service" /etc/systemd/system/pism.service
+install -m 644 "$CIL/pism-pomoc.service" /etc/systemd/system/pism-pomoc.service
+if [ -f "$CIL/pism-web.service" ] && [ -f "$CIL/pomoc.py" ]; then
+  install -m 644 "$CIL/pism-web.service" /etc/systemd/system/pism.service
+else
+  install -m 644 "$CIL/pism.service" /etc/systemd/system/pism.service
+fi
 install -m 644 "$CIL/pism-sit.service" /etc/systemd/system/pism-sit.service
 
 if [ ! -f /etc/samba/pism.conf ]; then
@@ -213,6 +261,7 @@ systemctl restart smbd
 systemctl try-restart nmbd || true
 
 systemctl daemon-reload
+systemctl enable --now pism-pomoc.service
 systemctl enable --now pism.service
 systemctl enable --now pism-sit.service
 
@@ -231,7 +280,8 @@ instalace_znacka() {
     znacka="$(tr -d ' \n\r' < "$soubor" || true)"
   fi
   if ! printf '%s' "$znacka" | grep -Eq '^[a-f0-9]{32}$'; then
-    install -d -m 755 "$DATA"
+    install -d -m 700 "$DATA"
+    chmod 700 "$DATA"
     znacka="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
     printf '%s\n' "$znacka" > "$soubor"
     chmod 600 "$soubor"
@@ -243,18 +293,19 @@ instalace_znacka() {
 }
 instalace_znacka || true
 
-if [ -f "$DATA/uzivatele.json" ]; then
+if [ "$UCTY_BYLY" = "1" ]; then
   hlaska "Dosavadní účty a složky zůstaly." "The existing accounts and folders stayed."
 else
-  hlaska "PISM je prázdné. Nejsou v něm účty, sdílené složky ani připojené disky." "PISM is empty. There are no accounts, shared folders or connected disks."
-  hlaska "První otevření v prohlížeči si řekne o heslo správce." "The first open in the browser asks for the administrator password."
+  hlaska "PISM je prázdné. Nejsou v něm sdílené složky ani připojené disky." "PISM is empty. There are no shared folders or connected disks."
+  hlaska "Účet správce je admin. Výchozí heslo je pismnas." "The administrator account is admin. The default password is pismnas."
+  hlaska "Po přihlášení se heslo musí hned změnit. Nové heslo má mít aspoň 8 znaků." "After sign-in the password must be changed at once. The new password needs at least 8 characters."
 fi
 
 adresa="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -n "${adresa:-}" ]; then
-  hlaska "Hotovo. V prohlížeči otevři http://$adresa" "Done. In the browser open http://$adresa"
+  hlaska "Hotovo. V prohlížeči otevři https://$adresa" "Done. In the browser open https://$adresa"
 else
   hlaska "Hotovo. V prohlížeči otevři adresu tohoto stroje." "Done. In the browser open the address of this computer."
 fi
-hlaska "Je to běžné http, port 80. Za adresu se číslo portu nepíše." "It is ordinary http, port 80. The port number is not written after the address."
+hlaska "Je to šifrované https. Za adresu se číslo portu nepíše. Při prvním otevření prohlížeč ukáže varování, že certifikát nezná." "It is encrypted https. The port number is not written after the address. On first open the browser shows a warning that it does not know the certificate."
 hlaska "PISM je nainstalované." "PISM is installed."

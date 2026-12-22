@@ -5,9 +5,12 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import stroj
+
+_ftp_zamek = threading.RLock()
 
 FTP_KOREN = stroj.MISTO / "ftp"
 FTP_UZIVATELE = Path("/etc/vsftpd/users")
@@ -37,6 +40,26 @@ pasv_min_port=30000
 pasv_max_port=30100
 seccomp_sandbox=NO
 """
+
+
+def _ftp_conf():
+    cert = stroj.DATA / "pism.crt"
+    klic = stroj.DATA / "pism.key"
+    return FTP_CONF + (
+        "ssl_enable=YES\n"
+        "allow_anon_ssl=NO\n"
+        "force_local_data_ssl=YES\n"
+        "force_local_logins_ssl=YES\n"
+        "ssl_tlsv1=YES\n"
+        "ssl_sslv2=NO\n"
+        "ssl_sslv3=NO\n"
+        "require_ssl_reuse=NO\n"
+        "ssl_ciphers=HIGH\n"
+        f"rsa_cert_file={cert}\n"
+        f"rsa_private_key_file={klic}\n"
+    )
+
+
 FTP_PAM = """# pism
 auth required pam_listfile.so item=user sense=deny file=/etc/ftpusers onerr=succeed
 @include common-auth
@@ -104,13 +127,50 @@ def _pravo_kanalu(prava, ucet, kanal):
 def _ucty_kanalu(prava, kanal):
     cteni = []
     zapis = []
+    zapnute = set(stroj._aktivni_ucty())
     for ucet in prava or {}:
+        if ucet not in zapnute:
+            continue
         pravo = _pravo_kanalu(prava, ucet, kanal)
         if pravo in {"cteni", "zapis"}:
             cteni.append(ucet)
         if pravo == "zapis":
             zapis.append(ucet)
     return cteni, zapis
+
+
+def _srovnej_obsah(cesta):
+    import grp
+    stroj._skupina()
+    gid = grp.getgrnam(stroj.SKUPINA).gr_gid
+    koren = Path(cesta)
+    if not koren.is_dir():
+        return
+    stroj._vlastnik(koren)
+    for dirpath, dirnames, filenames in os.walk(koren, followlinks=False):
+        aktualni = Path(dirpath)
+        try:
+            if aktualni.is_mount() and aktualni != koren:
+                dirnames[:] = []
+                continue
+        except OSError:
+            dirnames[:] = []
+            continue
+        try:
+            os.chown(aktualni, 0, gid)
+            os.chmod(aktualni, 0o2775)
+        except OSError:
+            pass
+        dirnames[:] = [jmeno for jmeno in dirnames if not (aktualni / jmeno).is_symlink()]
+        for jmeno in filenames:
+            soubor = aktualni / jmeno
+            if soubor.is_symlink():
+                continue
+            try:
+                os.chown(soubor, 0, gid)
+                os.chmod(soubor, 0o664)
+            except OSError:
+                pass
 
 
 def _samba():
@@ -126,7 +186,7 @@ def _samba():
             cesta = _cesta_slozky(nazev)
         except stroj.StrojChyba:
             continue
-        jen_cteni = stroj._zapis_jen_cteni(_klic_slozky(zaznam))
+        _srovnej_obsah(cesta)
         radky.extend([
             f"[{nazev}]",
             f"path = {cesta}",
@@ -134,8 +194,7 @@ def _samba():
             "read only = yes",
             "guest ok = no",
             f"valid users = {' '.join(cteni)}",
-            *([] if jen_cteni or not zapis else [f"write list = {' '.join(zapis)}"]),
-            "force user = root",
+            *([] if not zapis else [f"write list = {' '.join(zapis)}"]),
             f"force group = {stroj.SKUPINA}",
             "create mask = 0664",
             "directory mask = 0775",
@@ -176,6 +235,8 @@ def zaloz_slozku(nazev, disk=""):
     nazev = str(nazev or "").strip().lower()
     if not stroj.JMENO_SLOZKY.fullmatch(nazev):
         raise stroj.StrojChyba("Jméno složky má být z malých písmen a číslic.")
+    if nazev == "global":
+        raise stroj.StrojChyba("Takové jméno složky nejde použít.")
     mista = stroj.mista_pro_slozky()
     if not mista:
         raise stroj.StrojChyba("Nejdřív přidej datový disk.")
@@ -187,8 +248,6 @@ def zaloz_slozku(nazev, disk=""):
         raise stroj.StrojChyba("Vyber, kam složka půjde.")
     if not any(misto["klic"] == klic for misto in mista):
         raise stroj.StrojChyba("Vyber, kam složka půjde.")
-    if stroj._zapis_jen_cteni(klic):
-        raise stroj.StrojChyba("Bez licence jde z tohohle disku jen číst.")
     data = _nacti_slozky()
     if nazev in data:
         raise stroj.StrojChyba("Taková složka už je.")
@@ -270,26 +329,27 @@ def nastav_prava(nazev, prava):
 
 
 def smaz_slozku(nazev):
-    data = _nacti_slozky()
-    if nazev not in data:
-        raise stroj.StrojChyba("Složka není.")
-    if stroj._zapis_jen_cteni(_klic_slozky(data[nazev])):
-        raise stroj.StrojChyba("Bez licence jde z tohohle disku jen číst.")
-    cesta = _cesta_slozky(nazev)
-    _odpoj_ftp()
-    if cesta.is_dir():
-        shutil.rmtree(cesta)
-    data.pop(nazev, None)
-    _uloz_slozky(data)
-    _samba()
-    return slozky()
+    with _ftp_zamek:
+        data = _nacti_slozky()
+        if nazev not in data:
+            raise stroj.StrojChyba("Složka není.")
+        cesta = _cesta_slozky(nazev)
+        _odpoj_ftp_ted()
+        if _mounty_ftp():
+            raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+        if cesta.is_dir():
+            shutil.rmtree(cesta)
+        data.pop(nazev, None)
+        _uloz_slozky(data)
+        _samba()
+        return slozky()
 
 
-def _odpoj_ftp():
+def _mounty_ftp():
     try:
         text = Path("/proc/mounts").read_text(encoding="utf-8")
-    except OSError:
-        return
+    except OSError as chyba:
+        raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.") from chyba
     koren = str(FTP_KOREN)
     cile = []
     for line in text.splitlines():
@@ -299,10 +359,50 @@ def _odpoj_ftp():
         cil = casti[1].replace("\\040", " ")
         if cil == koren or cil.startswith(koren + "/"):
             cile.append(cil)
-    for cil in sorted(cile, key=len, reverse=True):
-        vysledek = subprocess.run(["umount", cil], capture_output=True)
-        if vysledek.returncode != 0:
+    return cile
+
+
+def _odpoj_ftp_ted():
+    for _ in range(3):
+        cile = _mounty_ftp()
+        if not cile:
+            return
+        chyba = False
+        for cil in sorted(cile, key=len, reverse=True):
+            vysledek = subprocess.run(["umount", cil], capture_output=True)
+            if vysledek.returncode != 0:
+                chyba = True
+        if not chyba and not _mounty_ftp():
+            return
+    raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+
+
+def _odpoj_ftp():
+    with _ftp_zamek:
+        _odpoj_ftp_ted()
+
+
+def _smaz_koren_ftp():
+    if _mounty_ftp():
+        raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+    if not FTP_KOREN.exists():
+        return
+    for dirpath, dirnames, filenames in os.walk(FTP_KOREN, topdown=False, followlinks=False):
+        cesta = Path(dirpath)
+        if os.path.ismount(cesta):
             raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+        for jmeno in filenames:
+            soubor = cesta / jmeno
+            if soubor.is_symlink() or soubor.is_file():
+                soubor.unlink()
+        for jmeno in dirnames:
+            slozka = cesta / jmeno
+            if os.path.ismount(slozka):
+                raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+            slozka.rmdir()
+    if os.path.ismount(FTP_KOREN):
+        raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+    FTP_KOREN.rmdir()
 
 
 def _zapis_ftp_fstab(radky):
@@ -320,11 +420,15 @@ def _ftp_pripraveno():
 
 
 def _obnov_ftp():
+    with _ftp_zamek:
+        _obnov_ftp_ted()
+
+
+def _obnov_ftp_ted():
     if not _ftp_pripraveno() or not stroj.MISTO.is_mount():
         return
-    _odpoj_ftp()
-    if FTP_KOREN.exists():
-        shutil.rmtree(FTP_KOREN)
+    _odpoj_ftp_ted()
+    _smaz_koren_ftp()
     FTP_KOREN.mkdir(parents=True)
     os.chmod(FTP_KOREN, 0o755)
     FTP_UZIVATELE.mkdir(parents=True, exist_ok=True)
@@ -358,7 +462,7 @@ def _obnov_ftp():
             cil.mkdir()
             stroj._beh(["mount", "--bind", str(zdroj), str(cil)])
             volby = "bind"
-            if pravo == "cteni" or stroj._zapis_jen_cteni(_klic_slozky(slozky.get(nazev))):
+            if pravo == "cteni":
                 stroj._beh(["mount", "-o", "remount,bind,ro", str(cil)])
                 volby = "bind,ro"
             radky.append(f"{zdroj} {cil} none {volby} 0 0 # pism-ftp")
@@ -380,10 +484,11 @@ def _priprav_ftp():
     stroj._balicek("vsftpd")
     Path("/var/run/vsftpd/empty").mkdir(parents=True, exist_ok=True)
     os.chmod(Path("/var/run/vsftpd/empty"), 0o755)
-    Path("/etc/vsftpd.conf").write_text(FTP_CONF, encoding="utf-8")
+    Path("/etc/vsftpd.conf").write_text(_ftp_conf(), encoding="utf-8")
     Path("/etc/pam.d/vsftpd").write_text(FTP_PAM, encoding="utf-8")
     drop = Path("/etc/systemd/system/vsftpd.service.d")
     drop.mkdir(parents=True, exist_ok=True)
     (drop / "pism.conf").write_text("[Service]\nProtectSystem=no\nProtectHome=no\n", encoding="utf-8")
     stroj._beh(["systemctl", "daemon-reload"])
-    _obnov_ftp()
+    with _ftp_zamek:
+        _obnov_ftp_ted()

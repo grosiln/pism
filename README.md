@@ -2,13 +2,7 @@ The English version is below.
 
 # PISM
 
-**Aktuální verze 1.3, vystavená 21. 12. 2026. BETA**
-
-## Změny ve verzi 1.3
-
-Na Raspberry Pi instalace nejdřív změří systémovou kartu. Když karta ještě není na plnou kapacitu, roztáhne ji. Datových disků se to netýká.
-
-Na Diskách je jen skutečný disk. Systémová karta Raspberry Pi se ukáže jako SD karta. Pomocná paměť už se jako druhý systémový disk neukazuje.
+**Aktuální verze 1.4, vystavená 22. 12. 2026. BETA**
 
 PISM je nadstavba pro debian linux LITE jak verzi ARM tak verzi 64bit x86.
 
@@ -20,11 +14,13 @@ PISM je v českém a anglickém jazyce.
 
 PISM je pod licencí GrosiStudia. Další vývoj můžeš podpořit příspěvkem na PayPal grossmann@7ruzi.cz. Hodí se třeba 200 Kč, potěší i méně. Nic se tím neodemkne.
 
-Po instalaci je úplně prázdné. Nejsou v něm účty, sdílené složky ani připojené disky.
+Po instalaci nejsou sdílené složky ani připojené disky. Účet správce je admin a má výchozí heslo pismnas.
 
-V prohlížeči se otevře adresa IP kde zařízení leží. Je to běžné http, port 80. Za adresu se číslo portu nepíše, třeba http://192.168.1.50. Instalační věta tu adresu na konci vypíše.
+V prohlížeči se otevře adresa IP kde zařízení leží. Je to šifrované https. Za adresu se číslo portu nepíše, třeba https://192.168.1.50. Instalační věta tu adresu na konci vypíše. Při prvním otevření prohlížeč ukáže varování, že certifikát nezná.
 
-První otevření si řekne o heslo správce. Účet bude admin.
+Po přihlášení se heslo správce musí hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud se heslo nezmění, do PISM se nedostaneš.
+
+Nová instalace pošle na 7ruzi.cz náhodnou značku stroje, aby šlo spočítat instalace. Stejný stroj se počítá jednou. Jméno, složky ani disky se neposílají. Server při tom vidí veřejnou adresu, ze které instalace přišla.
 
 Na desku ARM nebo pc X86-64  se nejdřív připraví Debian LITE a zapojí se internet. V příkazovém řádku se napíše jen tahle věta. Žádný soubor se tam nekopíruje.
 
@@ -38,13 +34,11 @@ Když později vyjde novější verze, na ploše správce přibude ikona Aktuali
 
 ## První spuštění
 
-Zvolí se heslo správce. Nic jiného v PISM ještě není.
-
-![První spuštění, volba hesla správce](obrazky/prvni.png)
+Přihlásíš se účtem admin a výchozím heslem. Pak se heslo musí hned změnit. Nic jiného v PISM ještě není.
 
 ## Plocha
 
-Až heslo vznikne, otevře se plocha. Datový disk ještě není.
+Až je heslo změněné, otevře se plocha. Datový disk ještě není.
 
 ![Plocha prázdného PISM](obrazky/plocha.png)
 
@@ -68,17 +62,11 @@ Software může kdokoliv zdarma stáhnout, instalovat a používat. Zdrojový k�
 
 Úpravy zdrojového kódu, vytváření odvozených verzí, forků a další distribuce softwaru nejsou bez předchozího písemného souhlasu GrosiStudia povoleny.
 
-Plné znění licence najdete v souboru [LICENSE](LICENSE).
+Plné znění licence najdete v souboru [GrosiStudia License](GrosiStudia%20License).
 
 ---
 
-**Current version 1.3, released 21 December 2026. BETA**
-
-## Changes in version 1.3
-
-On a Raspberry Pi the installation first measures the system card. If the card is not yet at its full capacity, it expands it. Data disks are not touched.
-
-Disks shows only a real disk. The Raspberry Pi system card is shown as an SD card. Helper memory is no longer shown as a second system disk.
+**Current version 1.4, released 22 December 2026. BETA**
 
 PISM is an add-on for Debian Linux LITE, available for both ARM and 64-bit x86 architectures.
 
@@ -90,11 +78,13 @@ PISM is available in Czech and English.
 
 PISM is licensed under GrosiStudia. You can support further development via a PayPal contribution to grossmann@7ruzi.cz. A donation of around 200 CZK is appreciated, though any amount is welcome. Please note that this does not unlock any additional features.
 
-After installation, the system is completely empty—it contains no user accounts, shared folders, or mounted drives.
+After installation there are no shared folders or mounted drives. The administrator account is admin and the default password is pismnas.
 
-Access the system by entering the device's IP address into your web browser. It uses standard HTTP on port 80 (e.g., http://192.168.1.50). You do not need to specify the port number in the URL. The installation command will display the correct address upon completion.
+Access the system by entering the device's IP address into your web browser. It uses encrypted HTTPS (e.g., https://192.168.1.50). You do not need to specify the port number in the URL. The installation command will display the correct address upon completion. On first open the browser shows a warning that it does not know the certificate.
 
-When you first access the interface, you will be prompted to set an administrator password. The default username is "admin."
+After sign-in the administrator password must be changed at once. The new password needs at least 8 characters. Until the password is changed, you cannot get into PISM.
+
+A new installation sends a random machine mark to 7ruzi.cz so installations can be counted. The same machine is counted once. No name, folders or disks are sent. The server then sees the public address the installation came from.
 
 First, set up Debian LITE on an ARM board or an x86-64 PC and connect it to the internet. Then, simply enter this single sentence into the command line. No files need to be copied over.
 ```
@@ -107,13 +97,11 @@ When a newer version comes out later, a PISM update icon appears on the administ
 
 ## First start
 
-The administrator password is chosen. Nothing else is in PISM yet.
-
-![First start, choosing the administrator password](obrazky/prvni.png)
+You sign in with the account admin and the default password. Then the password must be changed at once. Nothing else is in PISM yet.
 
 ## Desktop
 
-Once the password exists, the desktop opens. There is no data disk yet.
+Once the password is changed, the desktop opens. There is no data disk yet.
 
 ![Desktop of an empty PISM](obrazky/plocha.png)
 
@@ -136,4 +124,4 @@ Anyone may download, install and use the software free of charge. The source cod
 
 Modifying the source code, creating derivative works or forks, and redistributing the software are not permitted without prior written permission from GrosiStudia.
 
-The full license text is available in the [LICENSE](LICENSE) file.
+The full license text is available in the [GrosiStudia License](GrosiStudia%20License) file.

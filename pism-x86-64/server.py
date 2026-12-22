@@ -4,7 +4,10 @@
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import ssl
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,21 +17,37 @@ import stroj
 import napoveda
 import raid
 import cas
-import licence
 import dar
 import aktualizace
+import pomoc
+
+if pomoc.potrebuje_pomoc():
+    stroj = pomoc.obal("stroj", stroj)
+    raid = pomoc.obal("raid", raid)
+    cas = pomoc.obal("cas", cas)
+    aktualizace = pomoc.obal("aktualizace", aktualizace)
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 DATA = stroj.DATA
 USERS = DATA / "uzivatele.json"
-PORT = 80
+PORT = 443
+PORT_HTTP = 80
+_ssl_zamek = threading.Lock()
+_ssl_kontext = None
+_https_server = None
 SPRAVCE = "admin"
 SMAZANI = ("SMAZAT", "DELETE")
 ODEBRANI = ("ODEBRAT", "REMOVE")
 MIN_HESLO = 8
+VYCHOZI_HESLO = "pismnas"
 ZAMEK_POKUSU = 8
 ZAMEK_DELKA = 15 * 60
+CERT = DATA / "pism.crt"
+KLIC_CERT = DATA / "pism.key"
+STAV_CERT = DATA / "pism.cert.json"
+CERT_DNI = 3650
+CERT_OBNOVA = 30 * 24 * 3600
 
 
 def _je_spravce(jmeno, zaznam):
@@ -40,8 +59,49 @@ def _je_spravce(jmeno, zaznam):
     return jmeno == SPRAVCE
 
 
+def _ucet_aktivni(zaznam):
+    return isinstance(zaznam, dict) and bool(zaznam.get("aktivni", True))
+
+
 def _pocet_spravcu(users):
-    return sum(1 for jmeno, zaznam in users.items() if _je_spravce(jmeno, zaznam))
+    return sum(
+        1 for jmeno, zaznam in users.items()
+        if _je_spravce(jmeno, zaznam) and _ucet_aktivni(zaznam)
+    )
+
+
+def _zrus_relace_uctu(ucet, krome=""):
+    for token, zaznam in list(_sessions.items()):
+        jmeno = zaznam if isinstance(zaznam, str) else str((zaznam or {}).get("ucet") or "")
+        if jmeno == ucet and token != krome:
+            _sessions.pop(token, None)
+
+
+def _musi_zmenit_heslo(zaznam):
+    return isinstance(zaznam, dict) and bool(zaznam.get("zmenit_heslo"))
+
+
+def _zajisti_vychoziho_spravce():
+    with _lock:
+        if USERS.exists():
+            try:
+                users = _nacti_uzivatele()
+            except (OSError, json.JSONDecodeError):
+                return
+            if users:
+                return
+        sul = secrets.token_hex(16)
+        _uloz_uzivatele({
+            SPRAVCE: {
+                "sul": sul, "heslo": _hash_heslo(VYCHOZI_HESLO, sul),
+                "aktivni": True, "typ": "spravce", "zmenit_heslo": True,
+            }
+        })
+    try:
+        stroj.zajisti_ucet(SPRAVCE, VYCHOZI_HESLO)
+    except stroj.StrojChyba:
+        pass
+    _zapis("vychozi spravce")
 
 PLOCHA = [
     {"id": "sit", "nazev": "Síť"},
@@ -141,7 +201,134 @@ def _nacti_uzivatele():
 
 def _uloz_uzivatele(data):
     DATA.mkdir(exist_ok=True)
-    USERS.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        DATA.chmod(0o700)
+    except OSError:
+        pass
+    docasny = USERS.with_name("uzivatele.json.tmp")
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    with docasny.open("w", encoding="utf-8") as soubor:
+        soubor.write(text)
+        soubor.flush()
+        os.fsync(soubor.fileno())
+    docasny.chmod(0o600)
+    os.replace(docasny, USERS)
+    USERS.chmod(0o600)
+
+
+def _zapis(text):
+    try:
+        DATA.mkdir(exist_ok=True)
+        soubor = DATA / "zaznam.log"
+        radek = time.strftime("%Y-%m-%d %H:%M:%S") + " " + str(text).replace("\n", " ").replace("\r", " ") + "\n"
+        with soubor.open("a", encoding="utf-8") as zapis:
+            zapis.write(radek)
+        soubor.chmod(0o600)
+    except OSError:
+        pass
+
+
+def _openssl():
+    if subprocess.run(["openssl", "version"], capture_output=True).returncode == 0:
+        return
+    subprocess.run(
+        ["apt-get", "install", "-y", "openssl"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _jmeno_stroje():
+    soubor = Path("/etc/hostname")
+    if soubor.is_file():
+        jmeno = soubor.read_text(encoding="utf-8").strip().lower()
+        if jmeno:
+            return jmeno
+    return "pism"
+
+
+def _adresy_stroje():
+    nalezene = ["127.0.0.1"]
+    try:
+        text = subprocess.run(
+            ["hostname", "-I"], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        text = ""
+    for kus in text.split():
+        if kus.count(".") == 3 and kus not in nalezene:
+            nalezene.append(kus)
+    return nalezene
+
+
+def _otisk_certifikatu():
+    return {"jmeno": _jmeno_stroje(), "adresy": _adresy_stroje()}
+
+
+def _stav_certifikatu():
+    if not STAV_CERT.is_file():
+        return {}
+    try:
+        data = json.loads(STAV_CERT.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _certifikat_konci():
+    if not CERT.is_file():
+        return True
+    beh = subprocess.run(
+        ["openssl", "x509", "-in", str(CERT), "-noout", "-checkend", str(CERT_OBNOVA)],
+        capture_output=True,
+        text=True,
+    )
+    return beh.returncode != 0
+
+
+def _vyrob_certifikat(otisk):
+    DATA.mkdir(parents=True, exist_ok=True)
+    jmeno = otisk["jmeno"]
+    casti = [f"DNS:{jmeno}", f"DNS:{jmeno}.local"]
+    for adresa in otisk["adresy"]:
+        casti.append(f"IP:{adresa}")
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256",
+        "-days", str(CERT_DNI), "-nodes",
+        "-keyout", str(KLIC_CERT),
+        "-out", str(CERT),
+        "-subj", f"/CN={jmeno}",
+        "-addext", "subjectAltName=" + ",".join(casti),
+    ], capture_output=True, text=True, check=True)
+    KLIC_CERT.chmod(0o600)
+    CERT.chmod(0o644)
+    STAV_CERT.write_text(json.dumps(otisk, ensure_ascii=False, indent=2), encoding="utf-8")
+    STAV_CERT.chmod(0o644)
+
+
+def _zajisti_certifikat():
+    _openssl()
+    otisk = _otisk_certifikatu()
+    if (
+        CERT.is_file()
+        and KLIC_CERT.is_file()
+        and _stav_certifikatu() == otisk
+        and not _certifikat_konci()
+    ):
+        return False
+    _vyrob_certifikat(otisk)
+    return True
+
+
+def zajisti_certifikat():
+    if pomoc.potrebuje_pomoc():
+        return pomoc.volej("server", "zajisti_certifikat")
+    return _zajisti_certifikat()
+
+
+def _cookie(hodnota, vek):
+    return f"pism={hodnota}; Path=/; Max-Age={vek}; HttpOnly; SameSite=Lax; Secure"
 
 
 def _token_z_cookie(header):
@@ -153,6 +340,8 @@ def _token_z_cookie(header):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, fmt, *args):
         return
 
@@ -199,7 +388,18 @@ class Handler(BaseHTTPRequestHandler):
     def _ucet(self):
         token = _token_z_cookie(self.headers.get("Cookie"))
         with _lock:
-            return _jmeno_relace(token)
+            jmeno = _jmeno_relace(token)
+            if not jmeno:
+                return ""
+            try:
+                zaznam = _nacti_uzivatele().get(jmeno)
+            except (OSError, json.JSONDecodeError):
+                return ""
+            if not _ucet_aktivni(zaznam):
+                if token:
+                    _sessions.pop(token, None)
+                return ""
+            return jmeno
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
@@ -233,17 +433,20 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/api/stav":
+            _zajisti_vychoziho_spravce()
             ucet = self._ucet()
-            with _lock:
-                prvni = not USERS.exists()
             spravce = False
-            if ucet and not prvni:
+            zmenit = False
+            if ucet:
                 self._normalizuj_ucty()
                 with _lock:
-                    spravce = _je_spravce(ucet, _nacti_uzivatele().get(ucet))
+                    zaznam = _nacti_uzivatele().get(ucet)
+                    spravce = _je_spravce(ucet, zaznam)
+                    zmenit = _musi_zmenit_heslo(zaznam)
             self._json(200, {
-                "ok": True, "prvni": prvni, "prihlasen": bool(ucet),
-                "ucet": ucet or "", "spravce": spravce, "verze": stroj.VERZE,
+                "ok": True, "prvni": False, "prihlasen": bool(ucet),
+                "ucet": ucet or "", "spravce": spravce, "zmenit_heslo": zmenit,
+                "verze": stroj.VERZE,
                 "vystaveno": stroj.VYSTAVENO, "znacka": stroj.znacka_stroje(),
             })
             return
@@ -294,9 +497,6 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             self._json(400, {"ok": False, "hlaseni": "Požadavek se nepovedl."})
             return
-        if path == "/api/prvni":
-            self._prvni(data)
-            return
         if path == "/api/prihlaseni":
             self._prihlaseni(data)
             return
@@ -304,20 +504,23 @@ class Handler(BaseHTTPRequestHandler):
             token = _token_z_cookie(self.headers.get("Cookie"))
             with _lock:
                 _sessions.pop(token, None)
-            self._json(200, {"ok": True}, "pism=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+            self._json(200, {"ok": True}, _cookie("", 0))
+            return
+        if path == "/api/heslo":
+            self._zmena_hesla(data)
             return
         if not self._chtej_spravu():
             return
         akce = {
-            "/api/sit/jmeno": lambda: stroj.nastav_jmeno(data.get("jmeno")),
-            "/api/sit/adresa": lambda: stroj.nastav_adresu(
+            "/api/sit/jmeno": lambda: _po_siti(lambda: stroj.nastav_jmeno(data.get("jmeno"))),
+            "/api/sit/adresa": lambda: _po_siti(lambda: stroj.nastav_adresu(
                 data.get("rozhrani"), data.get("rezim"), data.get("adresa"),
                 data.get("maska"), data.get("brana"),
-            ),
+            )),
             "/api/sit/obecne": lambda: stroj.nastav_obecne(
                 data.get("vychozi"), data.get("dns"), data.get("dns2"),
             ),
-            "/api/sit/wifi": lambda: stroj.wifi_pripoj(data.get("ssid"), data.get("heslo")),
+            "/api/sit/wifi": lambda: _po_siti(lambda: stroj.wifi_pripoj(data.get("ssid"), data.get("heslo"))),
             "/api/disky/svazek": lambda: self._svazek(data),
             "/api/disky/smazat": lambda: self._smaz_disk(data),
             "/api/disky/odebrat": lambda: self._odeber_disk(data),
@@ -343,15 +546,22 @@ class Handler(BaseHTTPRequestHandler):
             "/api/aktualizace": aktualizace.proved,
         }
         if path in akce:
+            _zapis("spravce " + (self._ucet() or "-") + " " + path)
             self._proved(akce[path])
             return
         self.send_error(404)
 
     def _chtej(self):
-        if self._ucet():
-            return True
-        self._json(401, {"ok": False, "hlaseni": "Nejsi přihlášen."})
-        return False
+        ucet = self._ucet()
+        if not ucet:
+            self._json(401, {"ok": False, "hlaseni": "Nejsi přihlášen."})
+            return False
+        with _lock:
+            zaznam = _nacti_uzivatele().get(ucet)
+        if _musi_zmenit_heslo(zaznam):
+            self._json(403, {"ok": False, "hlaseni": "Nejdřív změň heslo správce."})
+            return False
+        return True
 
     def _chtej_spravu(self):
         if not self._chtej():
@@ -366,7 +576,6 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _normalizuj_ucty(self):
-        uvolnit = []
         with _lock:
             users = _nacti_uzivatele()
             zmena = False
@@ -376,17 +585,11 @@ class Handler(BaseHTTPRequestHandler):
                 if zaznam.get("typ") not in ("spravce", "uzivatel"):
                     zaznam["typ"] = "spravce" if jmeno == SPRAVCE else "uzivatel"
                     zmena = True
-                if not zaznam.get("aktivni", True):
+                if "aktivni" not in zaznam:
                     zaznam["aktivni"] = True
                     zmena = True
-                    uvolnit.append(jmeno)
             if zmena:
                 _uloz_uzivatele(users)
-        for jmeno in uvolnit:
-            try:
-                stroj.nastav_aktivni(jmeno, True)
-            except stroj.StrojChyba:
-                pass
 
     def _proved(self, funkce):
         try:
@@ -403,7 +606,11 @@ class Handler(BaseHTTPRequestHandler):
         with _lock:
             users = _nacti_uzivatele()
         return {"ucty": [
-            {"ucet": jmeno, "typ": "spravce" if _je_spravce(jmeno, zaznam) else "uzivatel"}
+            {
+                "ucet": jmeno,
+                "typ": "spravce" if _je_spravce(jmeno, zaznam) else "uzivatel",
+                "aktivni": _ucet_aktivni(zaznam),
+            }
             for jmeno, zaznam in users.items()
         ]}
 
@@ -450,8 +657,7 @@ class Handler(BaseHTTPRequestHandler):
             raise stroj.StrojChyba("Vyber správce, nebo uživatele.")
         if ucet == SPRAVCE:
             raise stroj.StrojChyba("Správce už je založený.")
-        if len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
+        stroj.over_heslo(heslo, True)
         with _lock:
             users = _nacti_uzivatele()
             if ucet in users:
@@ -470,8 +676,7 @@ class Handler(BaseHTTPRequestHandler):
     def _heslo_uctu(self, data):
         ucet = str(data.get("ucet", "")).strip().lower()
         heslo = str(data.get("heslo", ""))
-        if len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
+        stroj.over_heslo(heslo, True)
         with _lock:
             users = _nacti_uzivatele()
             if ucet not in users:
@@ -479,11 +684,20 @@ class Handler(BaseHTTPRequestHandler):
             sul = secrets.token_hex(16)
             users[ucet]["sul"] = sul
             users[ucet]["heslo"] = _hash_heslo(heslo, sul)
-            users[ucet]["aktivni"] = True
+            users[ucet].pop("zmenit_heslo", None)
             _uloz_uzivatele(users)
+            _zrus_relace_uctu(ucet)
         stroj.zajisti_ucet(ucet, heslo, True)
-        stroj.nastav_aktivni(ucet, True)
+        self._uplatni_stav_uctu(ucet)
         return self._seznam_uctu()
+
+    def _uplatni_stav_uctu(self, ucet):
+        with _lock:
+            users = _nacti_uzivatele()
+            aktivni = _ucet_aktivni(users.get(ucet))
+            if not aktivni:
+                _zrus_relace_uctu(ucet)
+        stroj.nastav_aktivni(ucet, aktivni)
 
     def _upravit_ucet(self, data):
         ucet = str(data.get("ucet", "")).strip().lower()
@@ -491,24 +705,28 @@ class Handler(BaseHTTPRequestHandler):
         heslo = str(data.get("heslo") or "")
         if typ not in ("spravce", "uzivatel"):
             raise stroj.StrojChyba("Vyber správce, nebo uživatele.")
-        if heslo and len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
+        if heslo:
+            stroj.over_heslo(heslo, True)
         with _lock:
             users = _nacti_uzivatele()
             if ucet not in users:
                 raise stroj.StrojChyba("Účet není.")
-            if _je_spravce(ucet, users[ucet]) and typ == "uzivatel" and _pocet_spravcu(users) <= 1:
+            soucasny = _ucet_aktivni(users[ucet])
+            if "aktivni" in data:
+                aktivni = data.get("aktivni") is True
+            else:
+                aktivni = soucasny
+            je_spravce = _je_spravce(ucet, users[ucet])
+            if je_spravce and soucasny and typ == "uzivatel" and _pocet_spravcu(users) <= 1:
                 raise stroj.StrojChyba("Posledního správce nejde změnit na uživatele.")
+            if je_spravce and soucasny and not aktivni and _pocet_spravcu(users) <= 1:
+                raise stroj.StrojChyba("Posledního správce nejde vypnout.")
             users[ucet]["typ"] = typ
-            users[ucet]["aktivni"] = True
+            users[ucet]["aktivni"] = aktivni
             _uloz_uzivatele(users)
         if heslo:
             self._heslo_uctu({"ucet": ucet, "heslo": heslo})
-        else:
-            try:
-                stroj.nastav_aktivni(ucet, True)
-            except stroj.StrojChyba:
-                pass
+        self._uplatni_stav_uctu(ucet)
         return self._seznam_uctu()
 
     def _odeber_ucet(self, data):
@@ -517,54 +735,65 @@ class Handler(BaseHTTPRequestHandler):
             users = _nacti_uzivatele()
             if ucet not in users:
                 raise stroj.StrojChyba("Účet není.")
-            if _je_spravce(ucet, users[ucet]) and _pocet_spravcu(users) <= 1:
+            if (
+                _je_spravce(ucet, users[ucet])
+                and _ucet_aktivni(users[ucet])
+                and _pocet_spravcu(users) <= 1
+            ):
                 raise stroj.StrojChyba("Posledního správce nejde odebrat.")
         stroj.smaz_ucet(ucet)
         with _lock:
             users = _nacti_uzivatele()
             users.pop(ucet, None)
             _uloz_uzivatele(users)
+            _zrus_relace_uctu(ucet)
         return self._seznam_uctu()
 
-    def _prvni(self, data):
+    def _zmena_hesla(self, data):
+        ucet = self._ucet()
+        if not ucet:
+            self._json(401, {"ok": False, "hlaseni": "Nejsi přihlášen."})
+            return
         heslo = str(data.get("heslo", ""))
         znovu = str(data.get("znovu", ""))
-        if len(heslo) < MIN_HESLO:
-            self._json(400, {"ok": False, "hlaseni": "Heslo má mít aspoň 8 znaků."})
+        try:
+            stroj.over_heslo(heslo, True)
+        except stroj.StrojChyba as chyba:
+            self._json(400, {"ok": False, "hlaseni": str(chyba)})
             return
         if heslo != znovu:
             self._json(400, {"ok": False, "hlaseni": "Hesla se neshodují."})
             return
+        token = _token_z_cookie(self.headers.get("Cookie"))
         with _lock:
-            if USERS.exists():
-                self._json(400, {"ok": False, "hlaseni": "Účet správce už je založený."})
+            users = _nacti_uzivatele()
+            zaznam = users.get(ucet)
+            if not _musi_zmenit_heslo(zaznam):
+                self._json(400, {"ok": False, "hlaseni": "Heslo už je změněné."})
                 return
             sul = secrets.token_hex(16)
-            _uloz_uzivatele({
-                SPRAVCE: {
-                    "sul": sul, "heslo": _hash_heslo(heslo, sul),
-                    "aktivni": True, "typ": "spravce",
-                }
-            })
-            token = secrets.token_urlsafe(32)
-            _uloz_relaci(token, SPRAVCE)
+            zaznam["sul"] = sul
+            zaznam["heslo"] = _hash_heslo(heslo, sul)
+            zaznam.pop("zmenit_heslo", None)
+            users[ucet] = zaznam
+            _uloz_uzivatele(users)
+            _zrus_relace_uctu(ucet, token)
         try:
-            stroj.zajisti_ucet(SPRAVCE, heslo, True)
+            stroj.zajisti_ucet(ucet, heslo, True)
         except stroj.StrojChyba:
             pass
-        self._json(
-            200,
-            {"ok": True, "ucet": SPRAVCE, "dar": _dar_pri_vstupu(SPRAVCE)},
-            f"pism={token}; Path=/; Max-Age={RELACE}; HttpOnly; SameSite=Lax",
-        )
+        _zapis("zmena hesla " + ucet)
+        self._json(200, {"ok": True, "ucet": ucet, "dar": _dar_pri_vstupu(ucet)})
 
     def _prihlaseni(self, data):
+        _zajisti_vychoziho_spravce()
         ucet = str(data.get("ucet", "")).strip().lower()
         heslo = str(data.get("heslo", ""))
         ip = self.client_address[0] if self.client_address else ""
         self._normalizuj_ucty()
         with _lock:
             if _prihlaseni_ceka(ip, ucet):
+                _zapis("prihlaseni zamek " + (ucet or "-") + " " + (ip or "-"))
                 self._json(429, {"ok": False, "hlaseni": "Příliš mnoho pokusů. Zkus to za 15 minut."})
                 return
             users = _nacti_uzivatele()
@@ -579,6 +808,8 @@ class Handler(BaseHTTPRequestHandler):
                     zaznam["heslo"] = nove
                     users[ucet] = zaznam
                     _uloz_uzivatele(users)
+            if platne and not _ucet_aktivni(zaznam):
+                platne = False
             token = secrets.token_urlsafe(32) if platne else ""
             if platne:
                 _vynuluj_neuspech(ip, ucet)
@@ -586,16 +817,23 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 _spocitej_neuspech(ip, ucet)
         if not platne:
+            _zapis("prihlaseni neuspech " + (ucet or "-") + " " + (ip or "-"))
             self._json(401, {"ok": False, "hlaseni": "Účet nebo heslo nesedí."})
             return
+        _zapis("prihlaseni " + ucet + " " + (ip or "-"))
         try:
             stroj.zajisti_ucet(ucet, heslo)
         except stroj.StrojChyba:
             pass
+        zmenit = _musi_zmenit_heslo(zaznam)
         self._json(
             200,
-            {"ok": True, "ucet": ucet, "dar": _dar_pri_vstupu(ucet)},
-            f"pism={token}; Path=/; Max-Age={RELACE}; HttpOnly; SameSite=Lax",
+            {
+                "ok": True, "ucet": ucet,
+                "dar": False if zmenit else _dar_pri_vstupu(ucet),
+                "zmenit_heslo": zmenit,
+            },
+            _cookie(token, RELACE),
         )
 
 
@@ -613,17 +851,101 @@ def _dar_pri_vstupu(ucet):
         return False
 
 
+class Presmerovani(BaseHTTPRequestHandler):
+    timeout = 30
+
+    def log_message(self, fmt, *args):
+        return
+
+    def _kam(self):
+        host = (self.headers.get("Host") or "").strip()
+        if host.endswith(":80"):
+            host = host[:-3]
+        if not host:
+            host = self.headers.get("Host") or "127.0.0.1"
+        self.send_response(301)
+        self.send_header("Location", "https://" + host + self.path)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        self._kam()
+
+    def do_POST(self):
+        self._kam()
+
+    def do_HEAD(self):
+        self._kam()
+
+
+def _nahraj_certifikat():
+    global _ssl_kontext
+    zajisti_certifikat()
+    kontext = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    kontext.minimum_version = ssl.TLSVersion.TLSv1_2
+    kontext.load_cert_chain(str(CERT), str(KLIC_CERT))
+    with _ssl_zamek:
+        _ssl_kontext = kontext
+    return kontext
+
+
+def _obnov_certifikat_za_behu():
+    if not zajisti_certifikat():
+        return
+    kontext = _nahraj_certifikat()
+    if _https_server is not None:
+        _https_server.socket.context = kontext
+    try:
+        stroj.obnov_ftp_po_certifikatu()
+    except Exception:
+        pass
+
+
+def _po_siti(funkce):
+    vysledek = funkce()
+    try:
+        _obnov_certifikat_za_behu()
+    except Exception:
+        pass
+    return vysledek
+
+
+def _hlidej_certifikat(server):
+    while True:
+        time.sleep(20)
+        try:
+            _obnov_certifikat_za_behu()
+        except Exception:
+            pass
+
+
 def main():
-    try:
-        licence.uplatni()
-    except Exception:
-        pass
-    try:
-        raid.uklid_odebrane()
-    except Exception:
-        pass
+    if not pomoc.potrebuje_pomoc():
+        try:
+            raid.uklid_odebrane()
+        except Exception:
+            pass
+        try:
+            stroj.zajisti_ssh_zakaz()
+        except Exception:
+            pass
+    _zajisti_vychoziho_spravce()
+    if USERS.exists():
+        try:
+            USERS.chmod(0o600)
+            DATA.chmod(0o700)
+        except OSError:
+            pass
+    global _https_server
+    kontext = _nahraj_certifikat()
     ThreadingHTTPServer.allow_reuse_address = True
+    ThreadingHTTPServer.daemon_threads = True
+    http = ThreadingHTTPServer(("0.0.0.0", PORT_HTTP), Presmerovani)
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server.socket = kontext.wrap_socket(server.socket, server_side=True)
+    _https_server = server
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    threading.Thread(target=_hlidej_certifikat, args=(server,), daemon=True).start()
     print(f"PISM port {PORT}", flush=True)
     server.serve_forever()
 

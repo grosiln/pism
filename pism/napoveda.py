@@ -8,6 +8,7 @@ def texty():
             "nazev": "Síť",
             "odstavce": [
                 "Tady se nastavuje, jak je zařízení v síti. Vidíš jméno, kabel, Wi-Fi a společné nastavení.",
+                "PISM se v prohlížeči otevírá šifrovaně. Při prvním otevření prohlížeč ukáže varování, že certifikát nezná. Po potvrzení stránka běží šifrovaně.",
                 "Jméno zařízení se uloží a zůstane i po restartu.",
                 "U kabelu i u Wi-Fi se volí adresa z routeru, nebo pevná adresa, maska a brána.",
                 "Společně se volí, kudy se chodí ven, a dva DNS. Platí pro kabel i pro Wi-Fi a zůstanou po restartu.",
@@ -43,10 +44,15 @@ def texty():
             "nazev": "Uživatelé",
             "odstavce": [
                 "Správce spravuje celé PISM. Uživatel slouží ke složkám a službám a správu nedělá. Ikony správy nevidí.",
+                "Po instalaci je účet správce admin a má výchozí heslo z instalace. Po přihlášení se heslo musí hned změnit. Dokud se nezmění, do PISM se nedostane.",
+                "Při zakládání a při změně hesla jde znaky ukázat a zase schovat.",
                 "Přidat založí účet a zvolí, jestli je správce, nebo uživatel.",
                 "Nové heslo má mít aspoň 8 znaků. Po 8 špatných přihlášeních se ten účet i ta adresa na 15 minut zastaví.",
-                "Upravit mění typ účtu a heslo. Heslo se změní, jen když se vyplní. Prázdné pole heslo nechá.",
-                "Posledního správce nejde změnit na uživatele ani smazat.",
+                "Heslo nesmí obsahovat konec řádku. Účet, který už v systému je a nepatří PISM, založit nejde.",
+                "Upravit mění typ účtu, stav a heslo. Heslo se změní, jen když se vyplní. Prázdné pole heslo nechá.",
+                "Po změně hesla se účet na ostatních zařízeních odhlásí.",
+                "Účet jde vypnout. Vypnutý účet zůstane v seznamu. Složky a práva zůstanou. Do PISM, do sdílení ani do FTP se nedostane. Znovu ho zapne jen správce.",
+                "Posledního zapnutého správce nejde změnit na uživatele, vypnout ani smazat.",
                 "Smazání účtu účet odebere. Složky zůstanou.",
             ],
         },
@@ -54,6 +60,7 @@ def texty():
             "nazev": "Sdílené složky",
             "odstavce": [
                 "Složka leží na datovém disku, nebo na připojeném zrcadle. Když je takových míst víc, při zakládání nové složky se vybere, kam přijde. Když je místo jen jedno, výběr se neukáže. Dosavadní složka zůstane, kde je. Bez disku ji založit nejde.",
+                "Složka se jménem global založit nejde.",
                 "U jednoho účtu se zvlášť volí přístup ke sdílené složce a zvlášť k FTP. U obojího je nemá přístup, pouze čtení, nebo plný přístup.",
                 "Kdo má právo jen ke složce, do FTP se nedostane. Kdo má právo jen k FTP, složku v síti nevidí.",
                 "Smazat složku nejdřív upozorní, že zmizí všechna data uvnitř. Smaže je až druhé tlačítko. Složku nejde vrátit.",
@@ -62,10 +69,12 @@ def texty():
         {
             "nazev": "Služby",
             "odstavce": [
-                "SSH a FTP jdou zapnout a vypnout. Po potvrzení se to uloží hned a zůstane po restartu.",
+                "SSH a FTPS jdou zapnout a vypnout. Po potvrzení se to uloží hned a zůstane po restartu.",
                 "SSH je přihlášení na zařízení. Je jen zapnuté, nebo vypnuté.",
-                "FTP pouští účty z PISM jen do složek, ke kterým mají právo k FTP. Kdo nemá právo k FTP u žádné složky, se nepřihlásí. Bez hesla se nikdo nedostane.",
-                "Když je FTP vypnuté, nepřipojí se nikdo, i když má u složky právo k FTP.",
+                "Účty z PISM se přes SSH nepřihlásí.",
+                "FTPS pouští účty z PISM jen do složek, ke kterým mají právo k FTP. Kdo nemá právo k FTP u žádné složky, se nepřihlásí. Bez hesla se nikdo nedostane.",
+                "FTPS je šifrované FTP. Program musí umět FTPS. Při prvním připojení ukáže varování, že certifikát nezná.",
+                "Když je FTPS vypnuté, nepřipojí se nikdo, i když má u složky právo k FTP.",
             ],
         },
         {
@@ -106,6 +115,7 @@ def texty():
                 "PISM se samo podívá, jestli je novější verze. Podívá se, když správce otevře plochu, a znovu nejdřív za den.",
                 "Když novější verze je, na ploše přibude ikona Aktualizace PISM. Když není, ikona tam není.",
                 "Aktualizovat vymění program. Účty, složky, disky, zrcadlo i síť zůstanou. Větrák se znovu zapne jen na Raspberry Pi 4. Když se nová verze nespustí, zůstane běžet ta současná.",
+                "PISM přijme jen aktualizaci s naším podpisem.",
             ],
         },
         {
@@ -122,6 +132,15 @@ def texty():
                 "PISM jede naplno. Víc disků i zrcadlo jdou používat včetně zápisu. Nic se za dar nezamyká a nic se neodemkne.",
                 "Tlačítko Darovat je na ploše správce. Otevře poděkování a PayPal grossmann@7ruzi.cz. Mail je v okně tučně. Hodí se třeba 200 Kč, ale potěší i méně.",
                 "Běžný účet tlačítko ani okno nevidí.",
+            ],
+        },
+        {
+            "nazev": "Licence",
+            "odstavce": [
+                "PISM je poskytován zdarma pod vlastní licencí GrosiStudia License.",
+                "Software může kdokoliv zdarma stáhnout, instalovat a používat. Zdrojový kód je veřejně dostupný k nahlížení a studijním účelům.",
+                "Úpravy zdrojového kódu, vytváření odvozených verzí, forků a další distribuce softwaru nejsou bez předchozího písemného souhlasu GrosiStudia povoleny.",
+                "Plné znění licence je GrosiStudia License.",
             ],
         },
     ]}

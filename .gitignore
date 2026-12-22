@@ -3,10 +3,8 @@ __pycache__/
 *.pyc
 *.md
 !README.md
-pism/licence_klic.py
-pism-x86-64/licence_klic.py
-proti_kod.py
-proti_kod.bat
 spustit.bat
 .cursor/
 www-7ruzi/
+zaloha_workspace/
+podpis/

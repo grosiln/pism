@@ -1,0 +1,18 @@
+[Unit]
+Description=PISM správa stroje
+After=network-online.target
+Wants=network-online.target
+Before=pism.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/pism
+RuntimeDirectory=pism
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/python3 /opt/pism/pomoc.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

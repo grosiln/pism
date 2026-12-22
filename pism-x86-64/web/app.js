@@ -6,10 +6,13 @@ const popis = document.querySelector("#vstup-popis");
 const ucetPole = document.querySelector("#ucet-pole");
 const ucetVstup = document.querySelector("#ucet");
 const heslo = document.querySelector("#heslo");
+const hesloUkaz = document.querySelector("#heslo-ukaz");
 const znovuPole = document.querySelector("#znovu-pole");
 const znovu = document.querySelector("#znovu");
+const znovuUkaz = document.querySelector("#znovu-ukaz");
 const hlaseni = document.querySelector("#hlaseni");
 const odeslat = document.querySelector("#odeslat");
+const vstupOdhlasit = document.querySelector("#vstup-odhlasit");
 const ikony = document.querySelector("#ikony");
 const kdo = document.querySelector("#kdo");
 const okno = document.querySelector("#okno");
@@ -44,7 +47,7 @@ function t(text) {
   return text == null ? "" : String(text);
 }
 
-let prvni = false;
+let zmenaHesla = false;
 let otevrenaPolozka = null;
 let sitZprava = "";
 let casZprava = "";
@@ -250,29 +253,50 @@ function tlacitkoUpravit(otevrit) {
   return tlacitko;
 }
 
-function ukazVstup(jePrvni) {
-  prvni = jePrvni;
+function nastavUkazani(vstup, tlacitko, ukazat) {
+  vstup.type = ukazat ? "text" : "password";
+  if (!tlacitko) return;
+  tlacitko.textContent = t(ukazat ? "Skrýt" : "Ukázat");
+  tlacitko.setAttribute("data-cs", ukazat ? "Skrýt" : "Ukázat");
+}
+
+function prepniUkazani(vstup, tlacitko) {
+  nastavUkazani(vstup, tlacitko, vstup.type === "password");
+}
+
+function poleHesla(vstup) {
+  const tlacitko = el("button", { type: "button", className: "ukaz-heslo", text: "Ukázat" });
+  tlacitko.addEventListener("click", () => prepniUkazani(vstup, tlacitko));
+  return el("div", { class: "heslo-rada" }, [vstup, tlacitko]);
+}
+
+function ukazVstup(zmena) {
+  zmenaHesla = !!zmena;
   plocha.classList.add("skryte");
   okno.classList.add("skryte");
   zrusOdpocet();
   zavriEdit();
   zastavMereni();
   vstup.classList.remove("skryte");
-  nadpis.textContent = t(jePrvni ? "První spuštění" : "Přihlášení");
-  popis.textContent = t(jePrvni
-    ? "Zvol heslo správce. Heslo má mít aspoň 8 znaků. Účet bude admin."
+  nadpis.textContent = t(zmenaHesla ? "Změna hesla" : "Přihlášení");
+  popis.textContent = t(zmenaHesla
+    ? "Výchozí heslo musíš hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud ho nezměníš, do PISM se nedostaneš."
     : "Napiš účet a heslo.");
-  ucetPole.classList.toggle("skryte", jePrvni);
-  ucetVstup.required = !jePrvni;
-  znovuPole.classList.toggle("skryte", !jePrvni);
-  znovu.required = jePrvni;
-  odeslat.textContent = t(jePrvni ? "Založit" : "Vstoupit");
-  heslo.autocomplete = jePrvni ? "new-password" : "current-password";
+  ucetPole.classList.toggle("skryte", zmenaHesla);
+  ucetVstup.required = !zmenaHesla;
+  znovuPole.classList.toggle("skryte", !zmenaHesla);
+  znovu.required = zmenaHesla;
+  hesloUkaz.classList.toggle("skryte", !zmenaHesla);
+  vstupOdhlasit.classList.toggle("skryte", !zmenaHesla);
+  odeslat.textContent = t(zmenaHesla ? "Uložit heslo" : "Vstoupit");
+  heslo.autocomplete = zmenaHesla ? "new-password" : "current-password";
   ukazHlaseni("");
   heslo.value = "";
   znovu.value = "";
-  if (!jePrvni && !ucetVstup.value) ucetVstup.value = "admin";
-  (jePrvni ? heslo : ucetVstup).focus();
+  nastavUkazani(heslo, hesloUkaz, false);
+  nastavUkazani(znovu, znovuUkaz, false);
+  if (!zmenaHesla && !ucetVstup.value) ucetVstup.value = "admin";
+  (zmenaHesla ? heslo : ucetVstup).focus();
 }
 
 async function api(cesta, telo) {
@@ -335,7 +359,7 @@ function blokAdresy(nadpisText, rozhrani, sitData) {
     brana.disabled = !zapnuto;
     const nova = adresa.value.trim();
     if (zapnuto && rozhrani === "lan" && nova && nova !== (sitData.adresa || "")) {
-      upozorneni.textContent = t("Po potvrzení se to uloží hned a zůstane i po restartu. PISM potom otevři na http://" + nova + ".");
+      upozorneni.textContent = t("Po potvrzení se to uloží hned a zůstane i po restartu. PISM potom otevři na https://" + nova + ".");
       return;
     }
     upozorneni.textContent = t(zapnuto
@@ -360,7 +384,7 @@ function blokAdresy(nadpisText, rozhrani, sitData) {
     sitZprava = "Uloženo. Nastavení zůstane i po restartu.";
     if (meniLan && location.hostname === (sitData.adresa || "")) {
       opustitStranku = true;
-      location.href = "http://" + nova + "/";
+      location.href = "https://" + nova + "/";
     }
   }, () => {
     const rezim = jeRucne() ? "pevna" : "dhcp";
@@ -845,9 +869,17 @@ function typText(typ) {
   return typ === "spravce" ? "správce" : "uživatel";
 }
 
+function ucetZapnuty(ucet) {
+  return ucet.aktivni !== false;
+}
+
 function posledniSpravce(ucet) {
-  const spravci = uzivateleSeznam.filter((polozka) => polozka.typ === "spravce");
-  return ucet.typ === "spravce" && spravci.length <= 1;
+  const spravci = uzivateleSeznam.filter((polozka) => polozka.typ === "spravce" && ucetZapnuty(polozka));
+  return ucet.typ === "spravce" && ucetZapnuty(ucet) && spravci.length <= 1;
+}
+
+function stavUctu(ucet) {
+  return ucetZapnuty(ucet) ? "zapnutý" : "vypnutý";
 }
 
 function vykresliUzivatele() {
@@ -856,7 +888,8 @@ function vykresliUzivatele() {
   uzivateleSeznam.forEach((ucet) => {
     const radek = el("tr", {}, [
       el("td", { text: ucet.ucet }),
-      el("td", { text: typText(ucet.typ) })
+      el("td", { text: typText(ucet.typ) }),
+      el("td", { text: stavUctu(ucet) })
     ]);
     if (ucet.ucet === uzivateleVyber) radek.classList.add("vybrano");
     radek.addEventListener("click", () => {
@@ -870,7 +903,7 @@ function vykresliUzivatele() {
     telo.append(radek);
   });
   tabulka.append(el("thead", {}, [
-    el("tr", {}, [el("th", { text: "Účet" }), el("th", { text: "Typ" })])
+    el("tr", {}, [el("th", { text: "Účet" }), el("th", { text: "Typ" }), el("th", { text: "Stav" })])
   ]), telo);
   const pridat = el("button", { type: "button", className: "male", textContent: "Přidat" });
   const upravit = el("button", { type: "button", className: "male", textContent: "Upravit", disabled: !uzivateleVyber });
@@ -916,7 +949,7 @@ function otevriNovyUcet() {
   otevriEdit("Nový účet", el("div", {}, [
     el("p", { class: "poznamka", text: "Správce spravuje PISM. Uživatel slouží ke složkám a službám." }),
     poleRadku("účet:", jmeno),
-    poleRadku("heslo:", hesloUctu),
+    poleRadku("heslo:", poleHesla(hesloUctu)),
     poleRadku("typ účtu:", typ.blok),
     ulozit
   ]));
@@ -933,7 +966,13 @@ function otevriNovyUcet() {
 function otevriUcet(ucet) {
   const posledni = posledniSpravce(ucet);
   const typ = volbaTypu(ucet.typ, posledni);
+  const zap = el("input", { type: "radio", name: "stav-uctu" });
+  const vyp = el("input", { type: "radio", name: "stav-uctu" });
+  zap.checked = ucetZapnuty(ucet);
+  vyp.checked = !ucetZapnuty(ucet);
+  if (posledni) vyp.disabled = true;
   const nove = el("input", { type: "password", placeholder: "Nové heslo", autocomplete: "new-password" });
+  const novePole = poleHesla(nove);
   const ulozit = el("button", { type: "button", className: "male", textContent: "Potvrdit a uložit" });
   const smazat = el("button", {
     type: "button",
@@ -948,22 +987,33 @@ function otevriUcet(ucet) {
   }));
   otevriEdit("Účet " + ucet.ucet, el("div", {}, [
     poleRadku("typ účtu:", typ.blok),
-    poleRadku("nové heslo:", nove),
+    poleRadku("stav účtu:", el("div", { class: "volby" }, [
+      el("label", { class: "volba" }, [zap, el("span", { text: "Zapnout" })]),
+      el("label", { class: "volba" }, [vyp, el("span", { text: "Vypnout" })])
+    ])),
+    poleRadku("nové heslo:", novePole),
     el("p", { class: "poznamka", text: posledni
-      ? "Posledního správce nejde změnit na uživatele ani smazat. Heslo vyplň, jen když ho měníš."
-      : "Heslo vyplň, jen když ho měníš. Smazání nechá složky být a přístup k nim zmizí." }),
+      ? "Posledního správce nejde změnit na uživatele, vypnout ani smazat. Heslo vyplň, jen když ho měníš."
+      : "Heslo vyplň, jen když ho měníš. Vypnutý účet zůstane v seznamu a do PISM, do sdílení ani do FTP se nedostane. Smazání nechá složky být a přístup k nim zmizí." }),
     el("div", { class: "akce" }, [ulozit, smazat])
   ]));
   pripravUlozeni(async () => {
     const novyTyp = typ.spravce.checked ? "spravce" : "uzivatel";
-    await api("/api/uzivatele/upravit", { ucet: ucet.ucet, typ: novyTyp, heslo: nove.value });
-    if (ucet.ucet === kdo.textContent && novyTyp === "uzivatel") {
+    await api("/api/uzivatele/upravit", {
+      ucet: ucet.ucet,
+      typ: novyTyp,
+      heslo: nove.value,
+      aktivni: zap.checked
+    });
+    if (ucet.ucet === kdo.textContent && (!zap.checked || novyTyp === "uzivatel")) {
       poNavratu = async () => {
         okno.classList.add("skryte");
         await nacti();
       };
     }
-  }, () => nove.value !== "" || (typ.spravce.checked ? "spravce" : "uzivatel") !== (ucet.typ === "spravce" ? "spravce" : "uzivatel"));
+  }, () => nove.value !== ""
+    || (typ.spravce.checked ? "spravce" : "uzivatel") !== (ucet.typ === "spravce" ? "spravce" : "uzivatel")
+    || zap.checked !== ucetZapnuty(ucet));
 }
 
 function volbaPrava(aktualni) {
@@ -1566,7 +1616,12 @@ async function nacti() {
   }
   ukazZnacku(stav.znacka);
   if (!stav.prihlasen) {
-    ukazVstup(stav.prvni);
+    ukazVstup(false);
+    odeslat.disabled = false;
+    return false;
+  }
+  if (stav.zmenit_heslo) {
+    ukazVstup(true);
     odeslat.disabled = false;
     return false;
   }
@@ -1583,12 +1638,12 @@ async function nacti() {
 formular.addEventListener("submit", async (udalost) => {
   udalost.preventDefault();
   ukazHlaseni("");
-  if (!prvni && !ucetVstup.value.trim()) {
+  if (!zmenaHesla && !ucetVstup.value.trim()) {
     ukazHlaseni("Napiš účet.");
     return;
   }
-  const adresa = prvni ? "/api/prvni" : "/api/prihlaseni";
-  const telo = prvni
+  const adresa = zmenaHesla ? "/api/heslo" : "/api/prihlaseni";
+  const telo = zmenaHesla
     ? { heslo: heslo.value, znovu: znovu.value }
     : { ucet: ucetVstup.value.trim(), heslo: heslo.value };
   let data;
@@ -1665,9 +1720,13 @@ function pouzijJazyk(kod) {
   nakresliJazyk();
   prelozPevne();
   if (!vstup.classList.contains("skryte")) {
-    nadpis.textContent = t(prvni ? "První spuštění" : "Přihlášení");
-    popis.textContent = t(prvni ? "Zvol heslo správce. Heslo má mít aspoň 8 znaků. Účet bude admin." : "Napiš účet a heslo.");
-    odeslat.textContent = t(prvni ? "Založit" : "Vstoupit");
+    nadpis.textContent = t(zmenaHesla ? "Změna hesla" : "Přihlášení");
+    popis.textContent = t(zmenaHesla
+      ? "Výchozí heslo musíš hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud ho nezměníš, do PISM se nedostaneš."
+      : "Napiš účet a heslo.");
+    odeslat.textContent = t(zmenaHesla ? "Uložit heslo" : "Vstoupit");
+    nastavUkazani(heslo, hesloUkaz, heslo.type === "text");
+    nastavUkazani(znovu, znovuUkaz, znovu.type === "text");
     ukazHlaseni("");
     return;
   }
@@ -1699,12 +1758,17 @@ function pripravJazyk() {
   prelozPevne();
 }
 
-document.querySelector("#odhlasit").addEventListener("click", async () => {
+async function odhlasit() {
   document.querySelector("#napajeni-menu").classList.add("skryte");
   zavriNabidkuJazyka();
   await fetch("/api/odhlaseni", { method: "POST" });
   await nacti();
-});
+}
+
+document.querySelector("#odhlasit").addEventListener("click", odhlasit);
+vstupOdhlasit.addEventListener("click", odhlasit);
+hesloUkaz.addEventListener("click", () => prepniUkazani(heslo, hesloUkaz));
+znovuUkaz.addEventListener("click", () => prepniUkazani(znovu, znovuUkaz));
 
 document.querySelector("#napajeni").addEventListener("click", (udalost) => {
   udalost.stopPropagation();

@@ -23,14 +23,21 @@
       </div>
       <label class="pole">
         <span data-cs="Heslo">Heslo</span>
-        <input id="heslo" type="password" autocomplete="current-password" required>
+        <span class="heslo-rada">
+          <input id="heslo" type="password" autocomplete="current-password" required>
+          <button id="heslo-ukaz" type="button" class="ukaz-heslo skryte" data-cs="Ukázat">Ukázat</button>
+        </span>
       </label>
       <label id="znovu-pole" class="pole skryte">
         <span data-cs="Heslo znovu">Heslo znovu</span>
-        <input id="znovu" type="password" autocomplete="new-password">
+        <span class="heslo-rada">
+          <input id="znovu" type="password" autocomplete="new-password">
+          <button id="znovu-ukaz" type="button" class="ukaz-heslo" data-cs="Ukázat">Ukázat</button>
+        </span>
       </label>
       <p id="hlaseni" class="hlaseni" role="alert"></p>
       <button id="odeslat" type="submit">Vstoupit</button>
+      <button id="vstup-odhlasit" type="button" class="odhlasit-vstup skryte" data-cs="Odhlásit">Odhlásit</button>
     </form>
   </section>
 

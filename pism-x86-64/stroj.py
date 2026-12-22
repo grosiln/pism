@@ -11,8 +11,8 @@ import threading
 import time
 from pathlib import Path
 
-VERZE = "1.3"
-VYSTAVENO = "21. 12. 2026"
+VERZE = "1.4"
+VYSTAVENO = "22. 12. 2026"
 MISTO = Path("/srv/pism")
 SLOZKY_DIR = MISTO / "slozky"
 DALSI_KOREN = Path("/srv/pism-dalsi")
@@ -63,6 +63,33 @@ def _beh(prikaz, vstup=None, cas=60, prostredi=None):
 
 def _skupina():
     _beh(["groupadd", "-f", SKUPINA])
+
+
+SSH_ZAKAZ = Path("/etc/ssh/sshd_config.d/pism.conf")
+SSH_TEXT = "# pism\nDenyGroups pism\n"
+
+
+def zajisti_ssh_zakaz():
+    if not Path("/etc/ssh").is_dir():
+        return
+    zmena = False
+    try:
+        SSH_ZAKAZ.parent.mkdir(parents=True, exist_ok=True)
+        if not SSH_ZAKAZ.is_file() or SSH_ZAKAZ.read_text(encoding="utf-8") != SSH_TEXT:
+            SSH_ZAKAZ.write_text(SSH_TEXT, encoding="utf-8")
+            SSH_ZAKAZ.chmod(0o644)
+            zmena = True
+        hlavni = Path("/etc/ssh/sshd_config")
+        if hlavni.is_file():
+            text = hlavni.read_text(encoding="utf-8", errors="replace")
+            if "sshd_config.d" not in text and "DenyGroups pism" not in text:
+                with hlavni.open("a", encoding="utf-8") as soubor:
+                    soubor.write("\n# pism\nDenyGroups pism\n")
+                zmena = True
+        if zmena and _jednotka_bezi("ssh"):
+            subprocess.run(["systemctl", "reload", "ssh"], capture_output=True)
+    except OSError:
+        pass
 
 
 def _lidske(bajty):
@@ -905,23 +932,97 @@ def smaz_disk(klic="hlavni"):
     return odeber_disk(klic, True)
 
 
-def zajisti_ucet(ucet, heslo, nove=False):
-    if ucet in ZAKAZANE or not JMENO_UCTU.fullmatch(ucet):
-        raise StrojChyba("Takový účet nejde založit.")
+def over_heslo(heslo, nove=True):
+    heslo = str(heslo or "")
+    if any(znak in heslo for znak in ("\n", "\r", "\0")):
+        raise StrojChyba("Heslo nesmí obsahovat konec řádku.")
     if nove and len(heslo) < 8:
         raise StrojChyba("Heslo má mít aspoň 8 znaků.")
     if not heslo:
         raise StrojChyba("Heslo má mít aspoň 8 znaků.")
+    return heslo
+
+
+def _linux_uid(ucet):
+    beh = subprocess.run(["id", "-u", ucet], capture_output=True, text=True)
+    if beh.returncode != 0:
+        return None
+    try:
+        return int((beh.stdout or "").strip())
+    except ValueError:
+        return None
+
+
+def _linux_shell(ucet):
+    beh = subprocess.run(["getent", "passwd", ucet], capture_output=True, text=True)
+    if beh.returncode != 0:
+        return ""
+    casti = (beh.stdout or "").strip().split(":")
+    return casti[-1] if casti else ""
+
+
+def _cizi_linux_ucet(ucet):
+    uid = _linux_uid(ucet)
+    if uid is None:
+        return False
+    if uid < 1000:
+        return True
+    return _linux_shell(ucet) not in {
+        "/usr/sbin/nologin",
+        "/sbin/nologin",
+        "/bin/false",
+        "/usr/bin/false",
+    }
+
+
+def _ucet_je_v_pism(ucet):
+    soubor = DATA / "uzivatele.json"
+    if not soubor.is_file():
+        return False
+    try:
+        data = json.loads(soubor.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data.get(ucet), dict)
+
+
+def zajisti_ucet(ucet, heslo, nove=False):
+    if ucet in ZAKAZANE or not JMENO_UCTU.fullmatch(ucet):
+        raise StrojChyba("Takový účet nejde založit.")
+    heslo = over_heslo(heslo, nove)
+    if _linux_uid(ucet) is not None and _linux_uid(ucet) < 1000:
+        raise StrojChyba("Takový účet nejde založit.")
     _skupina()
-    existuje = subprocess.run(["id", ucet], capture_output=True).returncode == 0
+    existuje = _linux_uid(ucet) is not None
+    if nove and existuje and _cizi_linux_ucet(ucet):
+        raise StrojChyba("Takový účet už v systému je.")
+    if not nove and existuje and not _ucet_je_v_pism(ucet) and _cizi_linux_ucet(ucet):
+        raise StrojChyba("Takový účet už v systému je.")
     if not existuje:
         _beh(["useradd", "-M", "-s", "/usr/sbin/nologin", "-G", SKUPINA, ucet])
     else:
+        if _cizi_linux_ucet(ucet):
+            raise StrojChyba("Takový účet už v systému je.")
         _beh(["usermod", "-a", "-G", SKUPINA, ucet])
     _beh(["chpasswd"], vstup=f"{ucet}:{heslo}\n")
     _beh(["smbpasswd", "-a", "-s", ucet], vstup=f"{heslo}\n{heslo}\n")
     _beh(["smbpasswd", "-e", ucet])
+    if _ucet_v_pism_vypnuty(ucet):
+        nastav_aktivni(ucet, False)
+        return
     _obnov_ftp()
+
+
+def _ucet_v_pism_vypnuty(ucet):
+    soubor = DATA / "uzivatele.json"
+    if not soubor.is_file():
+        return False
+    try:
+        data = json.loads(soubor.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    zaznam = data.get(ucet)
+    return isinstance(zaznam, dict) and zaznam.get("aktivni") is False
 
 
 def nastav_aktivni(ucet, aktivni):
@@ -934,6 +1035,10 @@ def nastav_aktivni(ucet, aktivni):
         _beh(["usermod", "-L", ucet])
         _beh(["smbpasswd", "-d", ucet])
     _obnov_ftp()
+    try:
+        _samba()
+    except StrojChyba:
+        pass
 
 
 def smaz_ucet(ucet):
@@ -950,7 +1055,7 @@ def smaz_ucet(ucet):
     if meneno:
         _uloz_slozky(data)
     subprocess.run(["smbpasswd", "-x", ucet], capture_output=True)
-    if subprocess.run(["id", ucet], capture_output=True).returncode == 0:
+    if _linux_uid(ucet) is not None and not _cizi_linux_ucet(ucet):
         try:
             _beh(["userdel", ucet])
         except StrojChyba as chyba:
@@ -959,15 +1064,6 @@ def smaz_ucet(ucet):
         _samba()
     else:
         _obnov_ftp()
-
-
-
-def _jen_cteni_svazku():
-    return False
-
-
-def _zapis_jen_cteni(klic):
-    return False
 
 
 def _jednotka_bezi(jednotka):
@@ -996,7 +1092,7 @@ def _aktivni_ucty():
         return []
     ucty = []
     for jmeno, zaznam in data.items():
-        if not isinstance(zaznam, dict) or not zaznam.get("aktivni"):
+        if not isinstance(zaznam, dict) or not zaznam.get("aktivni", True):
             continue
         if jmeno in ZAKAZANE or not JMENO_UCTU.fullmatch(jmeno):
             continue
@@ -1041,13 +1137,33 @@ def sluzby():
         },
         {
             "id": "ftp",
-            "nazev": "FTP",
+            "nazev": "FTPS",
             "port": 21,
             "zapnuto": ftp_zap,
             "stav": _stav_sluzby(ftp_zap, _jednotka_bezi("vsftpd")),
-            "poznamka": "Přihlášení stejnými účty jako do PISM. Vidíš jen sdílené složky, ke kterým máš právo. Bez hesla se nikdo nedostane.",
+            "poznamka": "Přihlášení stejnými účty jako do PISM. FTPS je šifrované FTP. Vidíš jen sdílené složky, ke kterým máš právo. Bez hesla se nikdo nedostane.",
         },
     ]}
+
+
+def obnov_ftp_po_certifikatu():
+    soubor = Path("/etc/vsftpd.conf")
+    try:
+        text = soubor.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    if "# pism" not in text:
+        return {}
+    try:
+        _priprav_ftp()
+    except StrojChyba:
+        pass
+    if _jednotka_zapnuta("vsftpd") and not _jednotka_bezi("vsftpd"):
+        try:
+            _beh(["systemctl", "restart", "vsftpd"])
+        except StrojChyba:
+            pass
+    return {}
 
 
 def nastav_sluzbu(kod, zapnuto):
@@ -1055,11 +1171,12 @@ def nastav_sluzbu(kod, zapnuto):
     if not isinstance(zapnuto, bool):
         raise StrojChyba("Vyber zapnout, nebo vypnout.")
     if kod == "ssh":
+        zajisti_ssh_zakaz()
         _prepni_jednotku("ssh", zapnuto, "SSH se nepodařilo přepnout.")
     elif kod == "ftp":
         if zapnuto:
             _priprav_ftp()
-        _prepni_jednotku("vsftpd", zapnuto, "FTP se nepodařilo přepnout.")
+        _prepni_jednotku("vsftpd", zapnuto, "FTPS se nepodařilo přepnout.")
     else:
         raise StrojChyba("Taková služba není.")
     return sluzby()

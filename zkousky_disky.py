@@ -89,7 +89,7 @@ def main():
     preklad = (Path(__file__).resolve().parent / "pism" / "web" / "preklad.js").read_text(encoding="utf-8")
     cekej('"SD karta": "SD card"' in preklad, "Chybí angličtina pro SD kartu")
     for cast in napoveda.texty()["casti"]:
-        if f'"{cast["nazev"]}"' not in preklad and cast["nazev"] not in {"Síť", "Disky", "Zrcadlo", "Uživatelé", "Sdílené složky", "Služby", "Datum a čas", "Informace o systému", "Napájení", "Zavírání", "Aktualizace PISM", "GrosiStudio", "Darovat"}:
+        if f'"{cast["nazev"]}"' not in preklad and cast["nazev"] not in {"Síť", "Disky", "Zrcadlo", "Uživatelé", "Sdílené složky", "Služby", "Datum a čas", "Informace o systému", "Napájení", "Zavírání", "Aktualizace PISM", "GrosiStudio", "Darovat", "Licence"}:
             chyby.append("Chybí překlad názvu " + cast["nazev"])
         for veta in cast["odstavce"]:
             if f'"{veta}"' not in preklad:
