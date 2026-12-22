@@ -1,3 +1,5 @@
+Níže je anglická verze.
+
 # PISM
 
 **Aktuální verze 1.3, vystavená 21. 12. 2026. BETA**
@@ -13,6 +15,8 @@ PISM je nadstavba pro debian linux LITE jak verzi ARM tak verzi 64bit x86.
 Chtěl jsem něco co bude snadno nastavitelné jako NAS
 
 Sdílené složky, účty, disky a zrcadlo se ovládají v prohlížeči.
+
+PISM je v českém a anglickém jazyce.
 
 PISM je pod licencí GrosiStudia. Další vývoj můžeš podpořit příspěvkem na PayPal grossmann@7ruzi.cz. Hodí se třeba 200 Kč, potěší i méně. Nic se tím neodemkne.
 
@@ -81,6 +85,8 @@ PISM is an add-on for Debian Linux LITE, available for both ARM and 64-bit x86 a
 I wanted something that could be easily configured as a NAS.
 
 Shared folders, user accounts, drives, and mirroring (RAID 1) are managed via a web browser.
+
+PISM is available in Czech and English.
 
 PISM is licensed under GrosiStudia. You can support further development via a PayPal contribution to grossmann@7ruzi.cz. A donation of around 200 CZK is appreciated, though any amount is welcome. Please note that this does not unlock any additional features.
 
