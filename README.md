@@ -1,6 +1,12 @@
 # PISM
 
-**Aktuální verze 1.2, vystavená 31. 10. 2026.**
+**Aktuální verze 1.3, vystavená 21. 12. 2026.**
+
+## Změny ve verzi 1.3
+
+Na Raspberry Pi instalace nejdřív změří systémovou kartu. Když karta ještě není na plnou kapacitu, roztáhne ji. Datových disků se to netýká.
+
+Na Diskách je jen skutečný disk. Systémová karta Raspberry Pi se ukáže jako SD karta. Pomocná paměť už se jako druhý systémový disk neukazuje.
 
 PISM je nadstavba pro debian linux LITE jak verzi ARM tak verzi 64bit x86.
 
@@ -62,7 +68,13 @@ Plné znění licence najdete v souboru [LICENSE](LICENSE).
 
 ---
 
-**Current version 1.2, released 31 October 2026.**
+**Current version 1.3, released 21 December 2026.**
+
+## Changes in version 1.3
+
+On a Raspberry Pi the installation first measures the system card. If the card is not yet at its full capacity, it expands it. Data disks are not touched.
+
+Disks shows only a real disk. The Raspberry Pi system card is shown as an SD card. Helper memory is no longer shown as a second system disk.
 
 PISM is an add-on for Debian Linux LITE, available for both ARM and 64-bit x86 architectures.
 

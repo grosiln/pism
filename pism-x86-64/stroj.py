@@ -11,8 +11,8 @@ import threading
 import time
 from pathlib import Path
 
-VERZE = "1.2"
-VYSTAVENO = "31. 10. 2026"
+VERZE = "1.3"
+VYSTAVENO = "21. 12. 2026"
 MISTO = Path("/srv/pism")
 SLOZKY_DIR = MISTO / "slozky"
 DALSI_KOREN = Path("/srv/pism-dalsi")
