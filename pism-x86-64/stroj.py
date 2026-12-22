@@ -905,11 +905,13 @@ def smaz_disk(klic="hlavni"):
     return odeber_disk(klic, True)
 
 
-def zajisti_ucet(ucet, heslo):
+def zajisti_ucet(ucet, heslo, nove=False):
     if ucet in ZAKAZANE or not JMENO_UCTU.fullmatch(ucet):
         raise StrojChyba("Takový účet nejde založit.")
-    if len(heslo) < 4:
-        raise StrojChyba("Heslo má mít aspoň 4 znaky.")
+    if nove and len(heslo) < 8:
+        raise StrojChyba("Heslo má mít aspoň 8 znaků.")
+    if not heslo:
+        raise StrojChyba("Heslo má mít aspoň 8 znaků.")
     _skupina()
     existuje = subprocess.run(["id", ucet], capture_output=True).returncode == 0
     if not existuje:

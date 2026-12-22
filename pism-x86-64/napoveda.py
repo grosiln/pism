@@ -44,6 +44,7 @@ def texty():
             "odstavce": [
                 "Správce spravuje celé PISM. Uživatel slouží ke složkám a službám a správu nedělá. Ikony správy nevidí.",
                 "Přidat založí účet a zvolí, jestli je správce, nebo uživatel.",
+                "Nové heslo má mít aspoň 8 znaků. Po 8 špatných přihlášeních se ten účet i ta adresa na 15 minut zastaví.",
                 "Upravit mění typ účtu a heslo. Heslo se změní, jen když se vyplní. Prázdné pole heslo nechá.",
                 "Posledního správce nejde změnit na uživatele ani smazat.",
                 "Smazání účtu účet odebere. Složky zůstanou.",

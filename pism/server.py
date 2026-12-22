@@ -26,7 +26,9 @@ PORT = 80
 SPRAVCE = "admin"
 SMAZANI = ("SMAZAT", "DELETE")
 ODEBRANI = ("ODEBRAT", "REMOVE")
-MIN_HESLO = 4
+MIN_HESLO = 8
+ZAMEK_POKUSU = 8
+ZAMEK_DELKA = 15 * 60
 
 
 def _je_spravce(jmeno, zaznam):
@@ -88,19 +90,47 @@ def _jmeno_relace(token):
     return str(zaznam.get("ucet") or "")
 
 
-def _prihlaseni_ceka(ip):
-    zaznam = _neuspechy.get(ip) or [0, 0]
-    if zaznam[0] >= 8 and zaznam[1] > time.time():
+def _zamek_plati(klic):
+    zaznam = _neuspechy.get(klic)
+    if not zaznam:
+        return False
+    pocet, dokdy = zaznam
+    if dokdy and dokdy <= time.time():
+        _neuspechy.pop(klic, None)
+        return False
+    return pocet >= ZAMEK_POKUSU and dokdy > time.time()
+
+
+def _prihlaseni_ceka(ip, ucet):
+    if _zamek_plati("ip:" + ip):
         return True
-    if zaznam[1] and zaznam[1] <= time.time():
-        _neuspechy.pop(ip, None)
+    if ucet and _zamek_plati("ucet:" + ucet):
+        return True
     return False
 
 
-def _spocitej_neuspech(ip):
-    pocet, _dokdy = _neuspechy.get(ip) or [0, 0]
-    pocet += 1
-    _neuspechy[ip] = [pocet, time.time() + 60]
+def _spocitej_neuspech(ip, ucet):
+    klice = ["ip:" + ip]
+    if ucet:
+        klice.append("ucet:" + ucet)
+    ted = time.time()
+    for klic in klice:
+        pocet, dokdy = _neuspechy.get(klic) or [0, 0]
+        if dokdy and dokdy <= ted:
+            pocet = 0
+        if pocet >= ZAMEK_POKUSU and dokdy > ted:
+            continue
+        pocet += 1
+        if pocet >= ZAMEK_POKUSU:
+            _neuspechy[klic] = [pocet, ted + ZAMEK_DELKA]
+        else:
+            _neuspechy[klic] = [pocet, 0]
+
+
+def _vynuluj_neuspech(ip, ucet):
+    _neuspechy.pop("ip:" + ip, None)
+    if ucet:
+        _neuspechy.pop("ucet:" + ucet, None)
 
 
 def _nacti_uzivatele():
@@ -421,12 +451,12 @@ class Handler(BaseHTTPRequestHandler):
         if ucet == SPRAVCE:
             raise stroj.StrojChyba("Správce už je založený.")
         if len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 4 znaky.")
+            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
         with _lock:
             users = _nacti_uzivatele()
             if ucet in users:
                 raise stroj.StrojChyba("Takový účet už je.")
-        stroj.zajisti_ucet(ucet, heslo)
+        stroj.zajisti_ucet(ucet, heslo, True)
         with _lock:
             users = _nacti_uzivatele()
             sul = secrets.token_hex(16)
@@ -441,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         ucet = str(data.get("ucet", "")).strip().lower()
         heslo = str(data.get("heslo", ""))
         if len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 4 znaky.")
+            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
         with _lock:
             users = _nacti_uzivatele()
             if ucet not in users:
@@ -451,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
             users[ucet]["heslo"] = _hash_heslo(heslo, sul)
             users[ucet]["aktivni"] = True
             _uloz_uzivatele(users)
-        stroj.zajisti_ucet(ucet, heslo)
+        stroj.zajisti_ucet(ucet, heslo, True)
         stroj.nastav_aktivni(ucet, True)
         return self._seznam_uctu()
 
@@ -462,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
         if typ not in ("spravce", "uzivatel"):
             raise stroj.StrojChyba("Vyber správce, nebo uživatele.")
         if heslo and len(heslo) < MIN_HESLO:
-            raise stroj.StrojChyba("Heslo má mít aspoň 4 znaky.")
+            raise stroj.StrojChyba("Heslo má mít aspoň 8 znaků.")
         with _lock:
             users = _nacti_uzivatele()
             if ucet not in users:
@@ -500,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
         heslo = str(data.get("heslo", ""))
         znovu = str(data.get("znovu", ""))
         if len(heslo) < MIN_HESLO:
-            self._json(400, {"ok": False, "hlaseni": "Heslo má mít aspoň 4 znaky."})
+            self._json(400, {"ok": False, "hlaseni": "Heslo má mít aspoň 8 znaků."})
             return
         if heslo != znovu:
             self._json(400, {"ok": False, "hlaseni": "Hesla se neshodují."})
@@ -519,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
             token = secrets.token_urlsafe(32)
             _uloz_relaci(token, SPRAVCE)
         try:
-            stroj.zajisti_ucet(SPRAVCE, heslo)
+            stroj.zajisti_ucet(SPRAVCE, heslo, True)
         except stroj.StrojChyba:
             pass
         self._json(
@@ -534,8 +564,8 @@ class Handler(BaseHTTPRequestHandler):
         ip = self.client_address[0] if self.client_address else ""
         self._normalizuj_ucty()
         with _lock:
-            if _prihlaseni_ceka(ip):
-                self._json(429, {"ok": False, "hlaseni": "Příliš mnoho pokusů. Zkus to za chvíli."})
+            if _prihlaseni_ceka(ip, ucet):
+                self._json(429, {"ok": False, "hlaseni": "Příliš mnoho pokusů. Zkus to za 15 minut."})
                 return
             users = _nacti_uzivatele()
             zaznam = users.get(ucet)
@@ -551,10 +581,10 @@ class Handler(BaseHTTPRequestHandler):
                     _uloz_uzivatele(users)
             token = secrets.token_urlsafe(32) if platne else ""
             if platne:
-                _neuspechy.pop(ip, None)
+                _vynuluj_neuspech(ip, ucet)
                 _uloz_relaci(token, ucet)
             else:
-                _spocitej_neuspech(ip)
+                _spocitej_neuspech(ip, ucet)
         if not platne:
             self._json(401, {"ok": False, "hlaseni": "Účet nebo heslo nesedí."})
             return

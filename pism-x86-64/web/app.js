@@ -260,7 +260,7 @@ function ukazVstup(jePrvni) {
   vstup.classList.remove("skryte");
   nadpis.textContent = t(jePrvni ? "První spuštění" : "Přihlášení");
   popis.textContent = t(jePrvni
-    ? "Zvol heslo správce. Účet bude admin."
+    ? "Zvol heslo správce. Heslo má mít aspoň 8 znaků. Účet bude admin."
     : "Napiš účet a heslo.");
   ucetPole.classList.toggle("skryte", jePrvni);
   ucetVstup.required = !jePrvni;
@@ -1666,7 +1666,7 @@ function pouzijJazyk(kod) {
   prelozPevne();
   if (!vstup.classList.contains("skryte")) {
     nadpis.textContent = t(prvni ? "První spuštění" : "Přihlášení");
-    popis.textContent = t(prvni ? "Zvol heslo správce. Účet bude admin." : "Napiš účet a heslo.");
+    popis.textContent = t(prvni ? "Zvol heslo správce. Heslo má mít aspoň 8 znaků. Účet bude admin." : "Napiš účet a heslo.");
     odeslat.textContent = t(prvni ? "Založit" : "Vstoupit");
     ukazHlaseni("");
     return;
