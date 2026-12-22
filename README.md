@@ -1,6 +1,6 @@
 # PISM
 
-**Aktuální verze 1.3, vystavená 21. 12. 2026.**
+**Aktuální verze 1.3, vystavená 21. 12. 2026. BETA**
 
 ## Změny ve verzi 1.3
 
@@ -68,7 +68,7 @@ Plné znění licence najdete v souboru [LICENSE](LICENSE).
 
 ---
 
-**Current version 1.3, released 21 December 2026.**
+**Current version 1.3, released 21 December 2026. BETA**
 
 ## Changes in version 1.3
 
