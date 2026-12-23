@@ -44,7 +44,7 @@ Soubory [priprav.sh](priprav.sh) a [instaluj.sh](instaluj.sh) jsou tu k nahlédn
 
 ## První spuštění
 
-Přihlásíš se účtem admin a výchozím heslem. Pak se heslo musí hned změnit. Nic jiného v PISM ještě není.
+Přihlásíš se účtem admin a výchozím heslem **pismnas**. Pak se heslo musí hned změnit. Nic jiného v PISM ještě není.
 
 ## Plocha
 
@@ -118,7 +118,7 @@ The files [priprav.sh](priprav.sh) and [instaluj.sh](instaluj.sh) are here to re
 
 ## First start
 
-You sign in with the account admin and the default password. Then the password must be changed at once. Nothing else is in PISM yet.
+You sign in with the account admin and the default password **pismnas**. Then the password must be changed at once. Nothing else is in PISM yet.
 
 ## Desktop
 
