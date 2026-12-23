@@ -135,7 +135,10 @@ def _proved(modul, funkce, args, kwargs):
     cil = getattr(_modul(modul), funkce, None)
     if not callable(cil):
         raise stroj.StrojChyba("Správa stroje teď nejde.")
-    return cil(*args, **kwargs)
+    vysledek = cil(*args, **kwargs)
+    if modul == "server" and funkce == "zajisti_certifikat":
+        _priprav_data()
+    return vysledek
 
 
 class Obal:
@@ -257,6 +260,7 @@ def main():
         stroj.obnov_ftp_po_certifikatu()
     except Exception:
         pass
+    _priprav_data()
     sluzba = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sluzba.bind(str(SOCKET))
     os.chmod(SOCKET, 0o660)

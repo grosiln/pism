@@ -333,6 +333,23 @@ else
   hlaska "Po přihlášení se heslo musí hned změnit. Nové heslo má mít aspoň 8 znaků." "After sign-in the password must be changed at once. The new password needs at least 8 characters."
 fi
 
+pockej_na_stranku() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    if curl -kfsS --max-time 2 https://127.0.0.1/api/stav >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+if ! pockej_na_stranku; then
+  hlaska "PISM je na stroji, ale stránka se nespustila." "PISM is on the computer, but the page did not start."
+  systemctl --no-pager --full status pism.service pism-pomoc.service || true
+  exit 1
+fi
+
 adresa="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ -n "${adresa:-}" ]; then
   hlaska "Hotovo. V prohlížeči otevři https://$adresa" "Done. In the browser open https://$adresa"
