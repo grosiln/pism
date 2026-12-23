@@ -261,14 +261,22 @@ systemctl restart smbd
 systemctl try-restart nmbd || true
 
 systemctl daemon-reload
-systemctl enable --now pism-pomoc.service
-systemctl enable --now pism.service
-systemctl enable --now pism-sit.service
+systemctl enable pism-pomoc.service
+systemctl restart pism-pomoc.service
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ -S /run/pism/pomoc.sock ] && break
+  sleep 1
+done
+systemctl enable pism.service
+systemctl restart pism.service
+systemctl enable pism-sit.service
+systemctl restart pism-sit.service
 
 if [ "$VETRAK" = "1" ] && [ -f "$CIL/pism-vetrak.service" ]; then
   install -m 644 "$CIL/pism-vetrak.service" /etc/systemd/system/pism-vetrak.service
   systemctl daemon-reload
-  systemctl enable --now pism-vetrak.service
+  systemctl enable pism-vetrak.service
+  systemctl restart pism-vetrak.service
 else
   systemctl disable --now pism-vetrak.service >/dev/null 2>&1 || true
 fi

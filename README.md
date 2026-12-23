@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/instaluj.sh | sud
 
 Soubor [instaluj.sh](instaluj.sh) je tu k nahlédnutí.
 
-Když později vyjde novější verze, na ploše správce přibude ikona Aktualizace PISM. Účty, složky, disky, zrcadlo i síť zůstanou.
+Přechod na verzi 1.4 BETA se udělá stejným scriptem v terminálu jako nová instalace PISM. Žlutá aktualizace na ploše tenhle přechod neudělá. Důvod je přechod na zabezpečené stažení balíku z GitHubu. Účty, složky, disky, zrcadlo i síť zůstanou. Po přechodu se stránka otevře šifrovaně. Další novější verze už zase přijdou ikonou Aktualizace PISM.
 
 ## První spuštění
 
@@ -93,7 +93,7 @@ curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/instaluj.sh | sud
 
 The file [instaluj.sh](instaluj.sh) is here to read.
 
-When a newer version comes out later, a PISM update icon appears on the administrator desktop. Accounts, folders, disks, the mirror and the network stay.
+The transition to version 1.4 BETA is done with the same script in the terminal as a new PISM installation. The yellow update on the desktop will not do this transition. The reason is the transition to a secured download of the package from GitHub. Accounts, folders, disks, the mirror and the network stay. After the transition the page opens encrypted. Later newer versions will again come with the PISM Update icon.
 
 ## First start
 
