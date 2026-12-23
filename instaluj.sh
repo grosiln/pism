@@ -2,6 +2,9 @@
 # Jeden instalacni krok. Pozna stroj a vezme spravnou slozku.
 set -euo pipefail
 
+# Po "su" bez pomlcky v PATH chybi sbin a s nim groupadd, useradd a dalsi.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}"
+
 hlaska() {
   printf '%s\n%s\n' "$1" "$2"
 }

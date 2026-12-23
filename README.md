@@ -30,7 +30,7 @@ Na Raspberry Pi stačí tahle věta:
 sudo apt-get update && sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | sudo bash
 ```
 
-Na čistém Debianu bez sudo se přihlas jako root a použij:
+Na čistém Debianu bez sudo se přepni na roota příkazem `su -` (i s pomlčkou) a použij:
 
 ```
 apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | bash
@@ -104,7 +104,7 @@ On Raspberry Pi this sentence is enough:
 sudo apt-get update && sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | sudo bash
 ```
 
-On a clean Debian without sudo, sign in as root and use:
+On a clean Debian without sudo, switch to root with `su -` (including the dash) and use:
 
 ```
 apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | bash
