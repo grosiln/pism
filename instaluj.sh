@@ -1,5 +1,5 @@
 #!/bin/bash
-# Jeden instalacni krok. Na nic se nepta. Pozna stroj a vezme spravnou slozku.
+# Jeden instalacni krok. Pozna stroj a vezme spravnou slozku.
 set -euo pipefail
 
 hlaska() {
@@ -281,9 +281,30 @@ else
   systemctl disable --now pism-vetrak.service >/dev/null 2>&1 || true
 fi
 
+souhlas_s_odeslanim() {
+  local odpoved=""
+  if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
+    return 1
+  fi
+  while true; do
+    hlaska "Smí instalace poslat tvůrci, že se PISM nainstaloval? Napiš yes, nebo no." "May the installation tell the author that PISM was installed? Type yes or no."
+    if ! IFS= read -r odpoved < /dev/tty; then
+      return 1
+    fi
+    odpoved="$(printf '%s' "$odpoved" | tr '[:upper:]' '[:lower:]' | tr -d ' \r')"
+    case "$odpoved" in
+      yes) return 0 ;;
+      no) return 1 ;;
+    esac
+  done
+}
+
 instalace_znacka() {
   local soubor="$DATA/znacka"
   local znacka=""
+  if ! souhlas_s_odeslanim; then
+    return 0
+  fi
   if [ -s "$soubor" ]; then
     znacka="$(tr -d ' \n\r' < "$soubor" || true)"
   fi

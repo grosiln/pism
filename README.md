@@ -20,7 +20,7 @@ V prohlížeči se otevře adresa IP kde zařízení leží. Je to šifrované h
 
 Po přihlášení se heslo správce musí hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud se heslo nezmění, do PISM se nedostaneš.
 
-Nová instalace pošle na 7ruzi.cz náhodnou značku stroje, aby šlo spočítat instalace. Stejný stroj se počítá jednou. Jméno, složky ani disky se neposílají. Server při tom vidí veřejnou adresu, ze které instalace přišla.
+Na konci instalace se skript zeptá, jestli smí tvůrci poslat, že se PISM nainstaloval. Napíšeš yes, nebo no. Při yes se na 7ruzi.cz pošle náhodná značka stroje, aby šlo spočítat instalace. Stejný stroj se počítá jednou. Při no se nic nepošle a PISM se nainstaluje. Jméno, složky ani disky se neposílají. Server při yes vidí veřejnou adresu, ze které instalace přišla.
 
 Na desku ARM nebo pc X86-64 se nejdřív připraví Debian LITE a zapojí se internet. Doporučujeme přihlášení přes SSH z jiného počítače. Při instalaci Debianu je proto potřeba zaškrtnout SSH. Na Raspberry Pi OS se SSH zapíná v nastavení.
 
@@ -94,7 +94,7 @@ Access the system by entering the device's IP address into your web browser. It 
 
 After sign-in the administrator password must be changed at once. The new password needs at least 8 characters. Until the password is changed, you cannot get into PISM.
 
-A new installation sends a random machine mark to 7ruzi.cz so installations can be counted. The same machine is counted once. No name, folders or disks are sent. The server then sees the public address the installation came from.
+At the end of installation the script asks whether it may tell the author that PISM was installed. Type yes or no. If you type yes, a random machine mark is sent to 7ruzi.cz so installations can be counted. The same machine is counted once. If you type no, nothing is sent and PISM is installed. No name, folders or disks are sent. If you type yes, the server sees the public address the installation came from.
 
 First, set up Debian LITE on an ARM board or an x86-64 PC and connect it to the internet. We recommend signing in over SSH from another computer. During Debian installation, SSH therefore needs to be enabled. On Raspberry Pi OS, SSH is turned on in the settings.
 
