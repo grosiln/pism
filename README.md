@@ -22,13 +22,23 @@ Po přihlášení se heslo správce musí hned změnit. Nové heslo má mít asp
 
 Nová instalace pošle na 7ruzi.cz náhodnou značku stroje, aby šlo spočítat instalace. Stejný stroj se počítá jednou. Jméno, složky ani disky se neposílají. Server při tom vidí veřejnou adresu, ze které instalace přišla.
 
-Na desku ARM nebo pc X86-64  se nejdřív připraví Debian LITE a zapojí se internet. V příkazovém řádku se napíše jen tahle věta. Žádný soubor se tam nekopíruje.
+Na desku ARM nebo pc X86-64 se nejdřív připraví Debian LITE a zapojí se internet. Doporučujeme přihlášení přes SSH z jiného počítače. Při instalaci Debianu je proto potřeba zaškrtnout SSH. Na Raspberry Pi OS se SSH zapíná v nastavení.
+
+Na Raspberry Pi stačí tahle věta:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/instaluj.sh | sudo bash
+sudo apt-get update && sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | sudo bash
 ```
 
-Soubor [instaluj.sh](instaluj.sh) je tu k nahlédnutí.
+Na čistém Debianu bez sudo se přihlas jako root a použij:
+
+```
+apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | bash
+```
+
+Žádný soubor se tam nekopíruje. Přípravný skript doinstaluje curl, certifikáty a správu sítě a pak spustí instalaci PISM.
+
+Soubory [priprav.sh](priprav.sh) a [instaluj.sh](instaluj.sh) jsou tu k nahlédnutí.
 
 **Přechod na verzi 1.4 BETA se udělá stejným scriptem v terminálu jako nová instalace PISM. Žlutá aktualizace na ploše tenhle přechod neudělá. Důvod je přechod na zabezpečené stažení balíku z GitHubu. Účty, složky, disky, zrcadlo i síť zůstanou. Po přechodu se stránka otevře šifrovaně. Další novější verze už zase přijdou ikonou Aktualizace PISM.**
 
@@ -86,12 +96,23 @@ After sign-in the administrator password must be changed at once. The new passwo
 
 A new installation sends a random machine mark to 7ruzi.cz so installations can be counted. The same machine is counted once. No name, folders or disks are sent. The server then sees the public address the installation came from.
 
-First, set up Debian LITE on an ARM board or an x86-64 PC and connect it to the internet. Then, simply enter this single sentence into the command line. No files need to be copied over.
+First, set up Debian LITE on an ARM board or an x86-64 PC and connect it to the internet. We recommend signing in over SSH from another computer. During Debian installation, SSH therefore needs to be enabled. On Raspberry Pi OS, SSH is turned on in the settings.
+
+On Raspberry Pi this sentence is enough:
+
 ```
-curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/instaluj.sh | sudo bash
+sudo apt-get update && sudo apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | sudo bash
 ```
 
-The file [instaluj.sh](instaluj.sh) is here to read.
+On a clean Debian without sudo, sign in as root and use:
+
+```
+apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/grosiln/pism/main/priprav.sh | bash
+```
+
+No files need to be copied over. The preparation script installs curl, certificates and network management, then starts the PISM installation.
+
+The files [priprav.sh](priprav.sh) and [instaluj.sh](instaluj.sh) are here to read.
 
 **The transition to version 1.4 BETA is done with the same script in the terminal as a new PISM installation. The yellow update on the desktop will not do this transition. The reason is the transition to a secured download of the package from GitHub. Accounts, folders, disks, the mirror and the network stay. After the transition the page opens encrypted. Later newer versions will again come with the PISM Update icon.**
 
