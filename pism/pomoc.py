@@ -153,7 +153,7 @@ class Obal:
 
     def __getattr__(self, name):
         hodnota = getattr(self._modul, name)
-        if name.startswith("_") or not callable(hodnota):
+        if name.startswith("_") or isinstance(hodnota, type) or not callable(hodnota):
             return hodnota
 
         def proxy(*args, **kwargs):

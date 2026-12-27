@@ -7,6 +7,8 @@ from pathlib import Path
 
 import RPi.GPIO as GPIO
 
+from stroj import VYKONY_KRIVKY_VETRAKU
+
 PINY = {
     3: 2, 5: 3, 7: 4, 8: 14, 10: 15, 11: 17, 12: 18, 13: 27, 15: 22,
     16: 23, 18: 24, 19: 10, 21: 9, 22: 25, 23: 11, 24: 8, 26: 7,
@@ -67,7 +69,7 @@ def nacti():
                 vykon = int(krok.get("procent"))
             except (TypeError, ValueError):
                 continue
-            if 20 <= stupne <= 90 and vykon in range(0, 101, 10):
+            if 20 <= stupne <= 90 and vykon in VYKONY_KRIVKY_VETRAKU:
                 kroky.append({"teplota": stupne, "procent": vykon})
         if kroky:
             nastaveni["krivka"] = sorted(kroky, key=lambda krok: krok["teplota"])

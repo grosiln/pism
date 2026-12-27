@@ -195,6 +195,7 @@ PINY_VETRAKU = (
 )
 SOUBOR_VETRAKU = DATA / "vetrak.json"
 STAV_VETRAKU = Path("/run/pism-vetrak")
+VYKONY_KRIVKY_VETRAKU = (*range(0, 80, 10), 75, 80, 90, 100)
 VYCHOZI_KRIVKA = (
     {"teplota": 40, "procent": 30},
     {"teplota": 50, "procent": 50},
@@ -242,7 +243,7 @@ def _nacti_vetrak():
                 vykon = int(krok.get("procent"))
             except (TypeError, ValueError):
                 continue
-            if 20 <= teplota <= 90 and vykon in range(0, 101, 10):
+            if 20 <= teplota <= 90 and vykon in VYKONY_KRIVKY_VETRAKU:
                 kroky.append({"teplota": teplota, "procent": vykon})
         if kroky:
             vychozi["krivka"] = sorted(kroky, key=lambda krok: krok["teplota"])
@@ -267,6 +268,7 @@ def vetrak_stav():
     return {
         "pin": nastaveni["pin"],
         "piny": list(PINY_VETRAKU),
+        "vykony_krivky": list(VYKONY_KRIVKY_VETRAKU),
         "rezim": nastaveni["rezim"],
         "procent": nastaveni["procent"],
         "krivka": nastaveni["krivka"],
@@ -304,8 +306,8 @@ def nastav_vetrak(pin, rezim, procent, krivka):
             raise StrojChyba("Křivka není platná.")
         if teplota < 20 or teplota > 90:
             raise StrojChyba("Teplota v křivce má být od 20 do 90 °C.")
-        if vykon not in range(0, 101, 10):
-            raise StrojChyba("Otáčky jdou nastavit po 10 %.")
+        if vykon not in VYKONY_KRIVKY_VETRAKU:
+            raise StrojChyba("Křivka není platná.")
         if teplota in videne:
             raise StrojChyba("Každý stupeň křivky musí mít jinou teplotu.")
         videne.add(teplota)

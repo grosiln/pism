@@ -1508,7 +1508,7 @@ async function nactiVetrak() {
   function pridejKrok(krok) {
     const teplota = el("input", { type: "number", min: "20", max: "90", value: String((krok && krok.teplota) || 40) });
     const vykon = el("select");
-    procentaVetraku().forEach((cislo) => vykon.append(el("option", { value: String(cislo), text: cislo + " %" })));
+    (data.vykony_krivky || procentaVetraku()).forEach((cislo) => vykon.append(el("option", { value: String(cislo), text: cislo + " %" })));
     vykon.value = String((krok && krok.procent) || 0);
     const smaz = el("button", { type: "button", className: "male", textContent: "Odebrat stupeň" });
     const radek = el("div", { class: "rada" }, [

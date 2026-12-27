@@ -420,7 +420,7 @@ def _over_obsah(data):
                 raise _chyba()
             for krok in kroky:
                 _vyber(_dict(krok)["teplota"], range(20, 91))
-                _vyber(krok["procent"], range(0, 101, 10))
+                _vyber(krok["procent"], stroj.VYKONY_KRIVKY_VETRAKU)
             vetrak = {"pin": vetrak["pin"], "rezim": vetrak["rezim"], "procent": vetrak["procent"],
                       "krivka": [{"teplota": k["teplota"], "procent": k["procent"]} for k in kroky]}
         return {**data, "ucty": ucty, "slozky": slog,

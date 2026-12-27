@@ -116,6 +116,9 @@ class TestZalohy(unittest.TestCase):
         self.ucty.write_bytes(zaloha._json_bajty(self.data["ucty"]))
         stroj.SOUBOR_SLOZEK.write_bytes(zaloha._json_bajty(self.data["slozky"]))
         stroj.FSTAB.write_text("\n".join(zaloha._radky_disku(self.data["disky"])) + "\n", encoding="utf-8")
+        self.data["vetrak"] = stroj._vychozi_vetrak()
+        self.data["vetrak"]["rezim"] = "rucne"
+        stroj.SOUBOR_VETRAKU.write_bytes(zaloha._json_bajty(self.data["vetrak"]))
         self.patch(zaloha, "_sber_site", return_value=self.data["sit"])
         self.patch(zaloha.cas, "stav", return_value=self.data["cas"])
         self.patch(zaloha.cas, "_adresa_ze_souboru", return_value=self.data["cas"]["server"])
@@ -126,8 +129,11 @@ class TestZalohy(unittest.TestCase):
         self.assertNotIn("ntp.example.org", soubor)
         self.assertEqual(zaloha._rozbal(soubor, HESLO), self.data)
         self.assertNotEqual(soubor, zaloha.exportuj(HESLO, "en")["soubor"])
+        stroj.SOUBOR_VETRAKU.unlink()
         zaloha.obnov(soubor, HESLO)
         self.assertTrue(zaloha.ceka_na_restart())
+        self.assertIn({"teplota": 60, "procent": 75}, stroj._nacti_vetrak()["krivka"])
+        self.assertEqual(stroj._nacti_vetrak(), self.data["vetrak"])
         self.assertIn("manual", (zaloha.SLOZKA_WIFI / "pism_obnova_lan.nmconnection").read_text())
         self.assertIn("pism-test", zaloha.sit.PAMET_WIFI.read_text())
         self.assertTrue(zaloha.STAV_OBNOVY.exists())
@@ -205,10 +211,18 @@ class TestZalohy(unittest.TestCase):
         self.assertNotEqual(cookie, vymazana)
         self.assertFalse(server._sessions)
         self.assertNotEqual(post("/api/prihlaseni", login)[0], 200)
-        self.assertEqual(post("/api/prihlaseni", {"ucet": "admin", "heslo": PUVODNI})[0], 200)
+        puvodni = post("/api/prihlaseni", {"ucet": "admin", "heslo": PUVODNI})
+        self.assertEqual(puvodni[0], 200)
         obyc = post("/api/prihlaseni", {"ucet": "dalsi", "heslo": PUVODNI})
         self.assertEqual(obyc[0], 200)
         self.assertEqual(post("/api/zaloha/obnovit", vstup, obyc[2])[0], 403)
+
+        self.patch(server, "_obnova_ceka", False)
+        self.patch(server, "stroj", server.pomoc.obal("stroj", stroj))
+        self.patch(server, "zaloha", server.pomoc.obal("zaloha", zaloha))
+        stav, odpoved, _ = post("/api/zaloha/stahnout", {"heslo": "kratke"}, puvodni[2])
+        self.assertEqual(stav, 400)
+        self.assertEqual(odpoved["hlaseni"], "Heslo k záloze musí mít alespoň 12 znaků.")
 
 
 if __name__ == "__main__":
