@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import threading
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,12 +21,14 @@ import cas
 import dar
 import aktualizace
 import pomoc
+import zaloha
 
 if pomoc.potrebuje_pomoc():
     stroj = pomoc.obal("stroj", stroj)
     raid = pomoc.obal("raid", raid)
     cas = pomoc.obal("cas", cas)
     aktualizace = pomoc.obal("aktualizace", aktualizace)
+    zaloha = pomoc.obal("zaloha", zaloha)
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -40,6 +43,12 @@ SPRAVCE = "admin"
 SMAZANI = ("SMAZAT", "DELETE")
 ODEBRANI = ("ODEBRAT", "REMOVE")
 MIN_HESLO = 8
+PRAVIDLA_PRVNIHO_HESLA = {
+    "delka": MIN_HESLO,
+    "velka": 1,
+    "cislice": 4,
+    "specialni_znaky": "!@#$%&*?+-_=.,",
+}
 VYCHOZI_HESLO = "pismnas"
 ZAMEK_POKUSU = 8
 ZAMEK_DELKA = 15 * 60
@@ -81,6 +90,26 @@ def _musi_zmenit_heslo(zaznam):
     return isinstance(zaznam, dict) and bool(zaznam.get("zmenit_heslo"))
 
 
+def _chyba_prvniho_hesla(heslo):
+    pravidla = PRAVIDLA_PRVNIHO_HESLA
+    if not isinstance(heslo, str) or len(heslo) < pravidla["delka"]:
+        return "Heslo má mít aspoň 8 znaků."
+    velka = cislice = specialni = 0
+    for znak in heslo:
+        kategorie = unicodedata.category(znak)
+        if "0" <= znak <= "9":
+            cislice += 1
+        elif znak in pravidla["specialni_znaky"]:
+            specialni += 1
+        elif kategorie == "Lu":
+            velka += 1
+        elif not kategorie.startswith(("L", "M")):
+            return "Použij jen písmena, číslice 0–9 a uvedené speciální znaky."
+    if velka < pravidla["velka"] or cislice < pravidla["cislice"] or not specialni:
+        return "Heslo nesplňuje podmínky pro první změnu."
+    return ""
+
+
 def _zajisti_vychoziho_spravce():
     with _lock:
         if USERS.exists():
@@ -103,6 +132,35 @@ def _zajisti_vychoziho_spravce():
         pass
     _zapis("vychozi spravce")
 
+
+def _udaje_stroje():
+    jmeno = ""
+    adresa = ""
+    rezim = ""
+    try:
+        data = stroj.sit() or {}
+        jmeno = str(data.get("jmeno") or "").strip()
+        lan = data.get("lan") or {}
+        wifi = data.get("wifi") or {}
+        vychozi = str((data.get("obecne") or {}).get("vychozi") or "")
+        if vychozi == "wifi" and wifi.get("adresa"):
+            zdroj = wifi
+        elif lan.get("adresa"):
+            zdroj = lan
+        else:
+            zdroj = wifi if wifi.get("adresa") else lan
+        adresa = str(zdroj.get("adresa") or "").strip()
+        rezim = str(zdroj.get("rezim") or "").strip()
+    except Exception:
+        pass
+    if not jmeno:
+        try:
+            jmeno = Path("/etc/hostname").read_text(encoding="utf-8").strip()
+        except OSError:
+            jmeno = ""
+    return {"jmeno": jmeno, "adresa": adresa, "rezim": rezim}
+
+
 PLOCHA = [
     {"id": "sit", "nazev": "Síť"},
     {"id": "disky", "nazev": "Disky"},
@@ -117,6 +175,8 @@ PLOCHA = [
 ]
 
 _lock = threading.Lock()
+_zapisovy_zamek = threading.Lock()
+_obnova_ceka = False
 _sessions = {}
 _neuspechy = {}
 RELACE = 12 * 3600
@@ -374,15 +434,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _body(self):
-        length = int(self.headers.get("Content-Length", "0") or "0")
-        if length < 0 or length > 10000:
-            return None
-        if length == 0:
-            return {}
+    def _body(self, mez=10000):
         try:
-            return json.loads(self.rfile.read(length).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            if not 0 <= length <= mez:
+                return None
+            data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            return data if isinstance(data, dict) else None
+        except (ValueError, RecursionError):
             return None
 
     def _ucet(self):
@@ -432,6 +491,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
+        if path == "/pism.crt":
+            try:
+                zajisti_certifikat()
+                data = CERT.read_bytes()
+            except Exception:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-x509-ca-cert")
+            self.send_header("Content-Disposition", 'attachment; filename="pism.crt"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/stav":
             _zajisti_vychoziho_spravce()
             ucet = self._ucet()
@@ -446,8 +520,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {
                 "ok": True, "prvni": False, "prihlasen": bool(ucet),
                 "ucet": ucet or "", "spravce": spravce, "zmenit_heslo": zmenit,
+                **({"pravidla_hesla": PRAVIDLA_PRVNIHO_HESLA} if zmenit else {}),
                 "verze": stroj.VERZE,
                 "vystaveno": stroj.VYSTAVENO, "znacka": stroj.znacka_stroje(),
+                **_udaje_stroje(),
             })
             return
         if path == "/api/prehled":
@@ -463,11 +539,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self._chtej_spravu():
             return
         if path == "/api/plocha":
-            self._json(200, {"ok": True, "polozky": aktualizace.polozky(PLOCHA)})
+            polozky = list(PLOCHA)
+            try:
+                if stroj.je_podporovany_vetrak():
+                    polozky.insert(7, {"id": "vetrak", "nazev": "Větrák"})
+            except Exception:
+                pass
+            self._json(200, {"ok": True, "polozky": aktualizace.polozky(polozky)})
             return
         cteni = {
             "/api/sit": stroj.sit,
             "/api/disky": stroj.disky,
+            "/api/disky/k-pridani": stroj.disky_k_pridani,
             "/api/disky/raid": raid.varovani,
             "/api/disky/raid/konfigurace": raid.konfigurace,
             "/api/napoveda": napoveda.texty,
@@ -475,6 +558,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/system": stroj.system,
             "/api/sluzby": stroj.sluzby,
             "/api/cas": cas.stav,
+            "/api/vetrak": stroj.vetrak_stav,
             "/api/dar": dar.texty,
             "/api/aktualizace": aktualizace.texty,
             "/api/uzivatele": self._seznam_uctu,
@@ -493,10 +577,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        data = self._body()
+        data = self._body(4_010_000 if path == "/api/zaloha/obnovit" else 10000)
         if data is None:
             self._json(400, {"ok": False, "hlaseni": "Požadavek se nepovedl."})
             return
+        with _zapisovy_zamek:
+            self._proved_post(path, data)
+
+    def _proved_post(self, path, data):
         if path == "/api/prihlaseni":
             self._prihlaseni(data)
             return
@@ -509,9 +597,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/heslo":
             self._zmena_hesla(data)
             return
+        if path == "/api/zaloha/obnovit":
+            if self._chtej_obnovu():
+                self._obnov_konfiguraci(data)
+            return
         if not self._chtej_spravu():
             return
+        if _obnova_ceka and path not in {"/api/system/restart", "/api/system/vypnout"}:
+            self._json(409, {"ok": False, "hlaseni": "Po obnově konfigurace zařízení nejdřív restartuj."})
+            return
         akce = {
+            "/api/zaloha/stahnout": lambda: zaloha.exportuj(data.get("heslo"), data.get("jazyk", "cs")),
             "/api/sit/jmeno": lambda: _po_siti(lambda: stroj.nastav_jmeno(data.get("jmeno"))),
             "/api/sit/adresa": lambda: _po_siti(lambda: stroj.nastav_adresu(
                 data.get("rozhrani"), data.get("rezim"), data.get("adresa"),
@@ -522,6 +618,9 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "/api/sit/wifi": lambda: _po_siti(lambda: stroj.wifi_pripoj(data.get("ssid"), data.get("heslo"))),
             "/api/disky/svazek": lambda: self._svazek(data),
+            "/api/disky/pripojit": lambda: stroj.pripoj_datovy_oddil(
+                str(data.get("disk") or ""), data.get("totoznost"),
+                str(data.get("oddil") or ""), str(data.get("uuid") or "")),
             "/api/disky/smazat": lambda: self._smaz_disk(data),
             "/api/disky/odebrat": lambda: self._odeber_disk(data),
             "/api/disky/format": lambda: self._format_disk(data),
@@ -541,6 +640,9 @@ class Handler(BaseHTTPRequestHandler):
             "/api/cas/server": lambda: cas.nastav_server(data.get("volba"), data.get("adresa")),
             "/api/cas/rucne": lambda: cas.nastav_rucne(data.get("datum"), data.get("hodina")),
             "/api/cas/pasmo": lambda: cas.nastav_pasmo(data.get("pasmo")),
+            "/api/vetrak": lambda: stroj.nastav_vetrak(
+                data.get("pin"), data.get("rezim"), data.get("procent"), data.get("krivka"),
+            ),
             "/api/system/restart": stroj.restartovat,
             "/api/system/vypnout": stroj.vypnout,
             "/api/aktualizace": aktualizace.proved,
@@ -550,6 +652,37 @@ class Handler(BaseHTTPRequestHandler):
             self._proved(akce[path])
             return
         self.send_error(404)
+
+    def _chtej_obnovu(self):
+        ucet = self._ucet()
+        if not ucet:
+            self._json(401, {"ok": False, "hlaseni": "Nejsi přihlášen."})
+            return False
+        with _lock:
+            spravce = _je_spravce(ucet, _nacti_uzivatele().get(ucet))
+        if not spravce:
+            self._json(403, {"ok": False, "hlaseni": "Správu dělá jen správce."})
+        return spravce
+
+    def _obnov_konfiguraci(self, data):
+        global _obnova_ceka
+        if _obnova_ceka:
+            self._json(409, {"ok": False, "hlaseni": "Po obnově konfigurace zařízení nejdřív restartuj."})
+            return
+        if data.get("potvrzeno") is not True:
+            self._json(400, {"ok": False, "hlaseni": "Potvrď obnovu konfigurace."})
+            return
+        try:
+            vysledek = zaloha.obnov(data.get("soubor"), data.get("heslo"))
+        except stroj.StrojChyba as chyba:
+            self._json(400, {"ok": False, "hlaseni": str(chyba)})
+            return
+        with _lock:
+            _sessions.clear()
+            _neuspechy.clear()
+        _obnova_ceka = bool(vysledek.get("restart"))
+        _zapis("obnovena konfigurace")
+        self._json(200, {"ok": True, **vysledek}, _cookie("", 0))
 
     def _chtej(self):
         ucet = self._ucet()
@@ -617,7 +750,7 @@ class Handler(BaseHTTPRequestHandler):
     def _svazek(self, data):
         if str(data.get("potvrzeni", "")) not in SMAZANI:
             raise stroj.StrojChyba("Pro přidání disku napiš SMAZAT.")
-        return stroj.vytvor_svazek(str(data.get("disk") or ""))
+        return stroj.vytvor_svazek(str(data.get("disk") or ""), data.get("totoznost"))
 
     def _smaz_disk(self, data):
         if str(data.get("potvrzeni", "")) not in SMAZANI:
@@ -754,15 +887,19 @@ class Handler(BaseHTTPRequestHandler):
         if not ucet:
             self._json(401, {"ok": False, "hlaseni": "Nejsi přihlášen."})
             return
-        heslo = str(data.get("heslo", ""))
-        znovu = str(data.get("znovu", ""))
+        heslo = data.get("heslo")
+        znovu = data.get("znovu")
+        chyba = _chyba_prvniho_hesla(heslo)
+        if chyba:
+            self._json(400, {"ok": False, "hlaseni": chyba})
+            return
+        if heslo != znovu:
+            self._json(400, {"ok": False, "hlaseni": "Hesla se neshodují."})
+            return
         try:
             stroj.over_heslo(heslo, True)
         except stroj.StrojChyba as chyba:
             self._json(400, {"ok": False, "hlaseni": str(chyba)})
-            return
-        if heslo != znovu:
-            self._json(400, {"ok": False, "hlaseni": "Hesla se neshodují."})
             return
         token = _token_z_cookie(self.headers.get("Cookie"))
         with _lock:
@@ -821,16 +958,17 @@ class Handler(BaseHTTPRequestHandler):
             self._json(401, {"ok": False, "hlaseni": "Účet nebo heslo nesedí."})
             return
         _zapis("prihlaseni " + ucet + " " + (ip or "-"))
-        try:
-            stroj.zajisti_ucet(ucet, heslo)
-        except stroj.StrojChyba:
-            pass
+        if not _obnova_ceka:
+            try:
+                stroj.zajisti_ucet(ucet, heslo)
+            except stroj.StrojChyba:
+                pass
         zmenit = _musi_zmenit_heslo(zaznam)
         self._json(
             200,
             {
                 "ok": True, "ucet": ucet,
-                "dar": False if zmenit else _dar_pri_vstupu(ucet),
+                "dar": False if zmenit or _obnova_ceka else _dar_pri_vstupu(ucet),
                 "zmenit_heslo": zmenit,
             },
             _cookie(token, RELACE),
@@ -914,14 +1052,24 @@ def _hlidej_certifikat(server):
     while True:
         time.sleep(20)
         try:
+            if not pomoc.potrebuje_pomoc():
+                with _zapisovy_zamek:
+                    zaloha.aktivuj_certifikat()
+                    zaloha.dokoncit_obnovu()
             _obnov_certifikat_za_behu()
         except Exception:
             pass
 
 
 def main():
+    global _obnova_ceka
+    try:
+        _obnova_ceka = zaloha.ceka_na_restart()
+    except stroj.StrojChyba:
+        pass
     if not pomoc.potrebuje_pomoc():
         try:
+            zaloha.aktivuj_certifikat()
             raid.uklid_odebrane()
         except Exception:
             pass
@@ -930,6 +1078,10 @@ def main():
         except Exception:
             pass
     _zajisti_vychoziho_spravce()
+    try:
+        stroj.slozky()
+    except Exception:
+        pass
     if USERS.exists():
         try:
             USERS.chmod(0o600)

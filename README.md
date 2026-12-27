@@ -2,7 +2,7 @@ The English version is below.
 
 # PISM
 
-**Aktuální verze 1.4, vystavená 22. 12. 2026. BETA**
+**Aktuální verze: 1.6 BETA (27. 12. 2026).** [Přehled změn](https://github.com/grosiln/pism/releases/tag/1.6)
 
 PISM je nadstavba pro debian linux LITE jak verzi ARM tak verzi 64bit x86.
 
@@ -18,7 +18,7 @@ Po instalaci nejsou sdílené složky ani připojené disky. Účet správce je 
 
 V prohlížeči se otevře adresa IP kde zařízení leží. Je to šifrované https. Za adresu se číslo portu nepíše, třeba https://192.168.1.50. Instalační věta tu adresu na konci vypíše. Při prvním otevření prohlížeč ukáže varování, že certifikát nezná.
 
-Po přihlášení se heslo správce musí hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud se heslo nezmění, do PISM se nedostaneš.
+Po prvním přihlášení nastav nové heslo správce nebo obnov konfiguraci ze zálohy. Nové heslo musí mít aspoň 8 znaků, jedno velké písmeno, čtyři číslice a jeden povolený speciální znak.
 
 Na konci instalace se skript zeptá, jestli smí tvůrci poslat, že se PISM nainstaloval. Napíšeš yes, nebo no. Při yes se na 7ruzi.cz pošle náhodná značka stroje, aby šlo spočítat instalace. Stejný stroj se počítá jednou. Při no se nic nepošle a PISM se nainstaluje. Jméno, složky ani disky se neposílají. Server při yes vidí veřejnou adresu, ze které instalace přišla.
 
@@ -40,15 +40,15 @@ apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubuserco
 
 Soubory [priprav.sh](priprav.sh) a [instaluj.sh](instaluj.sh) jsou tu k nahlédnutí.
 
-**Přechod na verzi 1.4 BETA se udělá stejným scriptem v terminálu jako nová instalace PISM. Žlutá aktualizace na ploše tenhle přechod neudělá. Důvod je přechod na zabezpečené stažení balíku z GitHubu. Účty, složky, disky, zrcadlo i síť zůstanou. Po přechodu se stránka otevře šifrovaně. Další novější verze už zase přijdou ikonou Aktualizace PISM.**
+**Pro přechod z 1.4 na 1.6 BETA použij stejný instalační skript v terminálu jako u nové instalace. Aktualizaci na ploše pro tento přechod nepoužívej.**
 
 ## První spuštění
 
-Přihlásíš se účtem admin a výchozím heslem **pismnas**. Pak se heslo musí hned změnit. Nic jiného v PISM ještě není.
+Přihlásíš se účtem admin a výchozím heslem **pismnas**. Pak nastavíš nové heslo nebo obnovíš konfiguraci ze zálohy.
 
 ## Plocha
 
-Až je heslo změněné, otevře se plocha. Datový disk ještě není.
+Po nastavení hesla se otevře plocha. U nové instalace ještě není připojený datový disk.
 
 ![Plocha prázdného PISM](obrazky/plocha.png)
 
@@ -76,7 +76,7 @@ Plné znění licence najdete v souboru [GrosiStudia License](GrosiStudia%20Lice
 
 ---
 
-**Current version 1.4, released 22 December 2026. BETA**
+**Current version: 1.6 BETA (27 December 2026).** [Release notes](https://github.com/grosiln/pism/releases/tag/1.6)
 
 PISM is an add-on for Debian Linux LITE, available for both ARM and 64-bit x86 architectures.
 
@@ -92,7 +92,7 @@ After installation there are no shared folders or mounted drives. The administra
 
 Access the system by entering the device's IP address into your web browser. It uses encrypted HTTPS (e.g., https://192.168.1.50). You do not need to specify the port number in the URL. The installation command will display the correct address upon completion. On first open the browser shows a warning that it does not know the certificate.
 
-After sign-in the administrator password must be changed at once. The new password needs at least 8 characters. Until the password is changed, you cannot get into PISM.
+After signing in for the first time, set a new administrator password or restore the configuration from a backup. The new password needs at least 8 characters, one uppercase letter, four digits, and one allowed special character.
 
 At the end of installation the script asks whether it may tell the author that PISM was installed. Type yes or no. If you type yes, a random machine mark is sent to 7ruzi.cz so installations can be counted. The same machine is counted once. If you type no, nothing is sent and PISM is installed. No name, folders or disks are sent. If you type yes, the server sees the public address the installation came from.
 
@@ -114,15 +114,15 @@ No files need to be copied over. The preparation script installs curl, certifica
 
 The files [priprav.sh](priprav.sh) and [instaluj.sh](instaluj.sh) are here to read.
 
-**The transition to version 1.4 BETA is done with the same script in the terminal as a new PISM installation. The yellow update on the desktop will not do this transition. The reason is the transition to a secured download of the package from GitHub. Accounts, folders, disks, the mirror and the network stay. After the transition the page opens encrypted. Later newer versions will again come with the PISM Update icon.**
+**To upgrade from 1.4 to 1.6 BETA, run the same installer in the terminal as for a fresh installation. Do not use the desktop updater for this upgrade.**
 
 ## First start
 
-You sign in with the account admin and the default password **pismnas**. Then the password must be changed at once. Nothing else is in PISM yet.
+Sign in as admin with the default password **pismnas**. Then set a new password or restore the configuration from a backup.
 
 ## Desktop
 
-Once the password is changed, the desktop opens. There is no data disk yet.
+After you set the password, the desktop opens. A fresh installation has no data disk connected yet.
 
 ![Desktop of an empty PISM](obrazky/plocha.png)
 

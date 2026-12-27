@@ -302,6 +302,63 @@ def _rodic_disku(jmeno):
     return text
 
 
+def _blok_pole(radky, poradi):
+    blok = []
+    for radek in radky[poradi + 1:]:
+        if radek.startswith("md") or radek.lower().startswith("unused"):
+            break
+        blok.append(radek)
+    return blok
+
+
+def _sync_pole(blok):
+    text = "\n".join(blok)
+    shoda = re.search(
+        r"\b(resync|recovery|check|reshape)\s*=\s*([0-9]+(?:\.[0-9]+)?)%",
+        text,
+    )
+    if shoda:
+        return shoda.group(1), str(int(round(float(shoda.group(2)))))
+    shoda = re.search(
+        r"\b(resync|recovery|check|reshape)\s*=\s*(DELAYED|PENDING)",
+        text,
+        re.I,
+    )
+    if shoda:
+        return shoda.group(1).lower(), ""
+    return "", ""
+
+
+def _text_skladani(druh, procento):
+    if not druh:
+        return ""
+    if druh == "recovery":
+        return f"Obnova {procento} %." if procento else "Obnova čeká."
+    if druh == "check":
+        return f"Kontrola {procento} %." if procento else "Kontrola čeká."
+    return f"Synchronizace {procento} %." if procento else "Synchronizace čeká."
+
+
+def _udaje_skladani(blok):
+    text = "\n".join(blok)
+    rychlost = ""
+    zbyva = ""
+    shoda = re.search(r"speed=\s*([0-9]+)K/sec", text)
+    if shoda:
+        kb = int(shoda.group(1))
+        if kb >= 1024:
+            rychlost = f"{round(kb / 1024)} MB/s"
+        else:
+            rychlost = f"{kb} kB/s"
+    shoda = re.search(r"finish=\s*([0-9]+(?:\.[0-9]+)?)min", text)
+    if shoda:
+        minut = int(round(float(shoda.group(1))))
+        hodiny = minut // 60
+        zbyt = minut % 60
+        zbyva = f"{hodiny} h {zbyt} min" if hodiny else f"{zbyt} min"
+    return rychlost, zbyva
+
+
 def prehled_zrcadla():
     uklid_odebrane()
     try:
@@ -309,14 +366,15 @@ def prehled_zrcadla():
     except OSError:
         return None
     aktivni = ""
-    detail = ""
+    blok = []
     for poradi, radek in enumerate(radky):
         if radek.startswith("md") and "active" in radek:
             aktivni = radek
-            detail = radky[poradi + 1] if poradi + 1 < len(radky) else ""
+            blok = _blok_pole(radky, poradi)
             break
     if not aktivni:
         return None
+    detail = "\n".join(blok)
     jmeno_pole = aktivni.split()[0]
     jmena = re.findall(r"([a-z][a-z0-9]*)\[\d+\]", aktivni)
     chybne = set(re.findall(r"([a-z][a-z0-9]*)\[\d+\]\(F\)", aktivni))
@@ -360,6 +418,11 @@ def prehled_zrcadla():
         stav_text = "V pořádku, oba disky jedou."
     else:
         stav_text = "V pořádku."
+    druh, procento = _sync_pole(blok)
+    skladani = _text_skladani(druh, procento)
+    if skladani:
+        stav_text = skladani if not chybi and jedou > 0 else (stav_text + " " + skladani)
+    rychlost, zbyva = _udaje_skladani(blok) if druh else ("", "")
     pripojeno = RAID_MISTO.is_mount()
     return {
         "nazev": "Zrcadlo",
@@ -373,6 +436,9 @@ def prehled_zrcadla():
         "volno": stroj._volno(RAID_MISTO) if pripojeno else "",
         "pripojeno": pripojeno,
         "stav_text": stav_text,
+        "skladani": bool(druh),
+        "skladani_rychlost": rychlost,
+        "skladani_zbyva": zbyva,
         "poznamka": "" if pripojeno else "Není připojené. Složka na něj zatím nejde.",
     }
 
@@ -381,6 +447,7 @@ def pripoj():
     if not _pole_bezi():
         raise stroj.StrojChyba("Zrcadlo není založené.")
     if RAID_MISTO.is_mount():
+        stroj.dopln_slozky_z_disku()
         return stroj.disky()
     zarizeni = _zarizeni_pole()
     uuid = _znacka(zarizeni)
@@ -390,6 +457,7 @@ def pripoj():
     koren = RAID_MISTO / "slozky"
     koren.mkdir(parents=True, exist_ok=True)
     stroj._vlastnik(koren)
+    stroj.dopln_slozky_z_disku()
     return stroj.disky()
 
 

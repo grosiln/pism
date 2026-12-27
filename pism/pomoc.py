@@ -7,6 +7,7 @@ import pwd
 import socket
 import struct
 import threading
+import time
 from pathlib import Path
 
 import stroj
@@ -22,9 +23,9 @@ POVOLENE = {
         "prehled", "rychlost_site", "sit", "disky", "slozky", "system", "sluzby",
         "wifi_site", "smart", "nastav_jmeno", "nastav_adresu", "nastav_obecne",
         "wifi_pripoj", "zaloz_slozku", "nastav_pravo", "nastav_prava", "smaz_slozku",
-        "nastav_sluzbu", "restartovat", "vypnout", "vytvor_svazek", "smaz_disk",
+        "nastav_sluzbu", "je_podporovany_vetrak", "vetrak_stav", "nastav_vetrak", "restartovat", "vypnout", "vytvor_svazek", "smaz_disk",
         "odeber_disk", "formatuj_disk", "zajisti_ucet", "nastav_aktivni", "smaz_ucet",
-        "over_heslo",
+        "over_heslo", "disky_k_pridani", "pripoj_datovy_oddil",
         "znacka_stroje", "zajisti_ssh_zakaz", "obnov_ftp_po_certifikatu",
     },
     "raid": {
@@ -40,6 +41,7 @@ POVOLENE = {
     "server": {
         "zajisti_certifikat",
     },
+    "zaloha": {"exportuj", "obnov", "ceka_na_restart"},
 }
 
 
@@ -126,6 +128,9 @@ def _modul(jmeno):
     if jmeno == "server":
         import server
         return server
+    if jmeno == "zaloha":
+        import zaloha
+        return zaloha
     raise stroj.StrojChyba("Správa stroje teď nejde.")
 
 
@@ -233,6 +238,19 @@ def _priprav_data():
             pass
 
 
+def _hlidej_obnovu():
+    import zaloha
+    while True:
+        try:
+            if zaloha.STAV_OBNOVY.is_file():
+                with _zamek:
+                    zaloha.aktivuj_certifikat()
+                    zaloha.dokoncit_obnovu()
+        except (OSError, ValueError, stroj.StrojChyba):
+            pass
+        time.sleep(20)
+
+
 def main():
     if not jsem_root():
         raise SystemExit(1)
@@ -252,6 +270,8 @@ def main():
     except Exception:
         pass
     try:
+        import zaloha
+        zaloha.aktivuj_certifikat()
         import server
         server.zajisti_certifikat()
     except Exception:
@@ -271,6 +291,7 @@ def main():
     except (KeyError, OSError):
         pass
     sluzba.listen(16)
+    threading.Thread(target=_hlidej_obnovu, daemon=True).start()
     while True:
         spojeni, _ = sluzba.accept()
         threading.Thread(target=_obsluz, args=(spojeni,), daemon=True).start()

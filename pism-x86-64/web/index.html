@@ -11,6 +11,7 @@
     <form id="formular" class="karta">
       <p class="znacka">PISM</p>
       <p class="podnadpis" data-cs="Úložiště">Úložiště</p>
+      <div id="vstup-stroj" class="vstup-stroj"></div>
       <h1 id="vstup-nadpis">Přihlášení</h1>
       <p id="vstup-popis"></p>
       <label id="ucet-pole" class="pole">
@@ -35,9 +36,24 @@
           <button id="znovu-ukaz" type="button" class="ukaz-heslo" data-cs="Ukázat">Ukázat</button>
         </span>
       </label>
+      <section id="pravidla-hesla" class="skryte" aria-labelledby="nadpis-pravidel-hesla">
+        <h2 id="nadpis-pravidel-hesla" data-cs="Podmínky pro nové heslo">Podmínky pro nové heslo</h2>
+        <ul id="kontrola-hesla" aria-live="polite"></ul>
+        <p id="povolene-znaky-hesla"></p>
+      </section>
       <p id="hlaseni" class="hlaseni" role="alert"></p>
-      <button id="odeslat" type="submit">Vstoupit</button>
+      <button id="odeslat" type="submit" disabled>Vstoupit</button>
+      <button id="vstup-obnovit" type="button" class="skryte" data-cs="Obnovit konfiguraci">Obnovit konfiguraci</button>
       <button id="vstup-odhlasit" type="button" class="odhlasit-vstup skryte" data-cs="Odhlásit">Odhlásit</button>
+      <div id="vstup-cert" class="vstup-cert">
+        <p data-cs="PISM si certifikát vyrábí sám. Prohlížeč ho proto nezná a žádá o potvrzení.">PISM si certifikát vyrábí sám. Prohlížeč ho proto nezná a žádá o potvrzení.</p>
+        <p data-cs="Stáhni certifikát a nainstaluj ho do důvěryhodných. Stránka ho sama do počítače nepřidá.">Stáhni certifikát a nainstaluj ho do důvěryhodných. Stránka ho sama do počítače nepřidá.</p>
+        <p data-cs="Chrome a Edge berou certifikáty z Windows. Dej ho do důvěryhodných kořenových certifikačních autorit.">Chrome a Edge berou certifikáty z Windows. Dej ho do důvěryhodných kořenových certifikačních autorit.</p>
+        <p data-cs="Firefox má vlastní úložiště certifikátů.">Firefox má vlastní úložiště certifikátů.</p>
+        <p data-cs="Potom otevři stránku stejnou adresou, která v certifikátu je: jméno stroje, jméno s .local, nebo IP adresa.">Potom otevři stránku stejnou adresou, která v certifikátu je: jméno stroje, jméno s .local, nebo IP adresa.</p>
+        <p data-cs="Když se změní jméno stroje nebo IP adresa, PISM vyrobí nový certifikát a starý v počítači už nestačí.">Když se změní jméno stroje nebo IP adresa, PISM vyrobí nový certifikát a starý v počítači už nestačí.</p>
+        <a id="stahnout-cert" class="stahnout-cert" href="/pism.crt" download="pism.crt" data-cs="Stáhnout certifikát">Stáhnout certifikát</a>
+      </div>
     </form>
   </section>
 

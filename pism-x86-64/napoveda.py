@@ -1,6 +1,29 @@
 # -*- coding: utf-8 -*-
 """PISM: texty nápovědy pro běžný 64bitový počítač."""
 
+from pathlib import Path
+
+
+SOUBOR_LICENCE = "GrosiStudia License"
+
+
+def _licence():
+    slozka = Path(__file__).resolve().parent
+    for koren in (slozka, slozka.parent):
+        try:
+            text = (koren / SOUBOR_LICENCE).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        nadpis = "\n# Licence GrosiStudia\n"
+        anglicky, oddeleni, cesky = text.partition(nadpis)
+        if not oddeleni:
+            return {"cs": text, "en": text}
+        original, oddeleni, poznamka = anglicky.rpartition("\n---\n")
+        if not oddeleni:
+            return {"cs": text, "en": text}
+        return {"cs": (poznamka + nadpis + cesky).strip(), "en": original.strip()}
+    return {}
+
 
 def texty():
     return {"casti": [
@@ -9,6 +32,7 @@ def texty():
             "odstavce": [
                 "Tady se nastavuje, jak je zařízení v síti. Vidíš jméno, kabel, Wi-Fi a společné nastavení.",
                 "PISM se v prohlížeči otevírá šifrovaně. Při prvním otevření prohlížeč ukáže varování, že certifikát nezná. Po potvrzení stránka běží šifrovaně.",
+                "Na úvodní stránce jde stáhnout certifikát. Prohlížeč ho sám do důvěryhodných nepřidá. Chrome a Edge ho berou z Windows, do důvěryhodných kořenových certifikačních autorit. Firefox má vlastní úložiště. Potom otevři stránku adresou, která v certifikátu je.",
                 "Jméno zařízení se uloží a zůstane i po restartu.",
                 "U kabelu i u Wi-Fi se volí adresa z routeru, nebo pevná adresa, maska a brána.",
                 "Společně se volí, kudy se chodí ven, a dva DNS. Platí pro kabel i pro Wi-Fi a zůstanou po restartu.",
@@ -24,8 +48,12 @@ def texty():
                 "Datový disk ukáže model, velikost, způsob připojení a volné místo. Když je datových disků víc, každý má vlastní kartu.",
                 "Odebrat disk vyřadí z PISM. Složky na něm ze seznamu zmizí. V okně je zaškrtnutí Smazat data na disku. Bez zaškrtnutí data na disku zůstanou a jiný Linux je přečte přímo. Se zaškrtnutím se data smažou. Potvrzení je ODEBRAT.",
                 "Formát je bokem, vedle Odebrat. Formát disk smaže a data nejdou vrátit. Disk v PISM zůstane, jen prázdný. Potvrzení je SMAZAT.",
-                "Přidat disk ukáže disky, které ještě nejsou v PISM a nejsou systémové. Po SMAZAT se smaže jen ten vybraný a stane se z něj datový disk. RAID se tím nezaloží.",
-                "Zrcadlo má vlastní kartu. Řekne, jestli je v pořádku a oba disky jedou, nebo že je oslabené, protože jeden disk chybí. Každý disk ze zrcadla má vlastní SMART.",
+                "PISM připojí disk bez mazání, jen když má právě jeden čitelný oddíl ext4 a na něm existující sdílené složky PISM. Čitelnost kontroluje bez zápisu.",
+                "Po výměně systémového disku nová instalace najde složky i bez zálohy nastavení. Bez zálohy jim správce musí znovu nastavit práva.",
+                "Disk s více oddíly nebo bez použitelné struktury PISM může být nabídnut jen k přípravě. To neznamená, že je prázdný.",
+                "Naformátovat na ext4 smaže data ze všech oddílů vybraného disku. PISM vytvoří tabulku GPT a jeden oddíl ext4 přes dostupnou kapacitu disku. Formát se spustí až po napsání SMAZAT a potvrzení.",
+                "PISM tímto způsobem nepřipojuje ani neformátuje systémový disk, členy RAIDu ani disky, u kterých zjistí chybu čtení.",
+                "Zrcadlo má vlastní kartu. Řekne, jestli je v pořádku a oba disky jedou, jestli se zrcadlo synchronizuje, nebo že je oslabené, protože jeden disk chybí. Dokud se skládá, ukáže i rychlost a kolik hodin a minut zbývá. Každý disk ze zrcadla má vlastní SMART.",
                 "Odebrat zrcadlo ho vyřadí z PISM. Zaškrtnutí Smazat data na discích je stejné jako u disku. Bez zaškrtnutí data zůstanou. Jiný Linux je přečte, když zrcadlo znovu složí. Potvrzení je ODEBRAT.",
                 "Formát zrcadla je bokem. Zrcadlo smaže a data nejdou vrátit. Zrcadlo v PISM zůstane, jen prázdné. Potvrzení je SMAZAT.",
                 "SMART je vedle Odebrat a Formát. Stav je Výborný, Dobrý, nebo Špatný. Když to z disku nejde přečíst, okno to řekne a stav nevymyslí.",
@@ -38,18 +66,21 @@ def texty():
                 "RAID není záloha. Smazaný soubor nebo chybný zápis je na discích v poli.",
                 "V konfiguraci se ukazují jen disky, které mají pár stejné kapacity. Systémový disk se nenabízí. Do zrcadla jdou jen dva disky.",
                 "Zavřít bez napsání SMAZAT nic nesmaže. Zrcadlo je jen jedno. Další se nezaloží, dokud se tohle neodebere.",
+                "Dokud se zrcadlo skládá, karta ukáže rychlost skládání a kolik hodin a minut zbývá. Čas je odhad a může se hýbat podle rychlosti.",
             ],
         },
         {
             "nazev": "Uživatelé",
             "odstavce": [
                 "Správce spravuje celé PISM. Uživatel slouží ke složkám a službám a správu nedělá. Ikony správy nevidí.",
-                "Po instalaci je účet správce admin a má výchozí heslo z instalace. Po přihlášení se heslo musí hned změnit. Dokud se nezmění, do PISM se nedostane.",
+                "Po instalaci se přihlas jako admin výchozím heslem. Pak nastav nové heslo, nebo obnov konfiguraci ze zálohy.",
+                "Při první změně výchozího hesla musí nové heslo mít aspoň 8 znaků, 1 velké písmeno, 4 číslice a 1 povolený speciální znak. Povolené znaky ukáže stránka při změně hesla.",
                 "Při zakládání a při změně hesla jde znaky ukázat a zase schovat.",
                 "Přidat založí účet a zvolí, jestli je správce, nebo uživatel.",
                 "Nové heslo má mít aspoň 8 znaků. Po 8 špatných přihlášeních se ten účet i ta adresa na 15 minut zastaví.",
                 "Heslo nesmí obsahovat konec řádku. Účet, který už v systému je a nepatří PISM, založit nejde.",
                 "Upravit mění typ účtu, stav a heslo. Heslo se změní, jen když se vyplní. Prázdné pole heslo nechá.",
+                "Při zakládání nebo úpravě účtu Zavřít zahodí neuložené změny. Změny uloží jen Potvrdit a uložit.",
                 "Po změně hesla se účet na ostatních zařízeních odhlásí.",
                 "Účet jde vypnout. Vypnutý účet zůstane v seznamu. Složky a práva zůstanou. Do PISM, do sdílení ani do FTP se nedostane. Znovu ho zapne jen správce.",
                 "Posledního zapnutého správce nejde změnit na uživatele, vypnout ani smazat.",
@@ -61,6 +92,7 @@ def texty():
             "odstavce": [
                 "Složka leží na datovém disku, nebo na připojeném zrcadle. Když je takových míst víc, při zakládání nové složky se vybere, kam přijde. Když je místo jen jedno, výběr se neukáže. Dosavadní složka zůstane, kde je. Bez disku ji založit nejde.",
                 "Složka se jménem global založit nejde.",
+                "Když se disk nebo zrcadlo připojí a na něm už sdílené složky jsou, PISM je sám přidá. Bere jen složky, které se sdílejí. Když k nim v konfiguraci zůstanou práva, nastaví je. Když konfigurace není, složky jen přidá a práva nastaví správce.",
                 "U jednoho účtu se zvlášť volí přístup ke sdílené složce a zvlášť k FTP. U obojího je nemá přístup, pouze čtení, nebo plný přístup.",
                 "Kdo má právo jen ke složce, do FTP se nedostane. Kdo má právo jen k FTP, složku v síti nevidí.",
                 "Smazat složku nejdřív upozorní, že zmizí všechna data uvnitř. Smaže je až druhé tlačítko. Složku nejde vrátit.",
@@ -69,9 +101,10 @@ def texty():
         {
             "nazev": "Služby",
             "odstavce": [
-                "SSH a FTPS jdou zapnout a vypnout. Po potvrzení se to uloží hned a zůstane po restartu.",
+                "SSH, Samba a FTPS jdou zapnout a vypnout. Po potvrzení se to uloží hned a zůstane po restartu.",
                 "SSH je přihlášení na zařízení. Je jen zapnuté, nebo vypnuté.",
                 "Účty z PISM se přes SSH nepřihlásí.",
+                "Samba pouští účty z PISM jen do složek, ke kterým mají právo ke složce. Když je Samba vypnutá, složky v síti nejsou. FTPS může běžet dál.",
                 "FTPS pouští účty z PISM jen do složek, ke kterým mají právo k FTP. Kdo nemá právo k FTP u žádné složky, se nepřihlásí. Bez hesla se nikdo nedostane.",
                 "FTPS je šifrované FTP. Program musí umět FTPS. Při prvním připojení ukáže varování, že certifikát nezná.",
                 "Když je FTPS vypnuté, nepřipojí se nikdo, i když má u složky právo k FTP.",
@@ -86,11 +119,20 @@ def texty():
             ],
         },
         {
+            "nazev": "Záloha konfigurace",
+            "odstavce": [
+                "V Informacích o systému zvol Stáhnout zálohu. Nastav heslo k záloze a soubor .pism si ulož do počítače. Heslo si ulož zvlášť; bez něj zálohu neobnovíš.",
+                "Záloha obsahuje účty a přihlašovací údaje k webu, Sambě i FTPS, evidenci složek a práv, mapování disků a zrcadla, síť, čas, služby, certifikát, jazyk a nastavení větráku, pokud je dostupný. Neobsahuje uživatelská data ani operační systém.",
+                "Konfiguraci obnovíš v Informacích o systému nebo po prvním přihlášení výchozím heslem. Vyber soubor z počítače a zadej heslo k záloze. PISM soubor zkontroluje před změnami.",
+                "Po obnově se přihlas původním účtem a heslem a restartuj zařízení. Po restartu může mít původní adresu, jméno a certifikát. Připoj původní disky před restartem; bez nich jejich sdílení nebude dostupné.",
+            ],
+        },
+        {
             "nazev": "Informace o systému",
             "odstavce": [
                 "Je tu jméno, verze PISM, zařízení, systém, jádro, Python, čas, jak dlouho běží, teplota, paměť a větrák. V liště je značka stroje, číslo verze a bíle datum, kdy verze vyšla.",
                 "Větrák Raspberry Pi na tomto počítači není.",
-                "Na ploše vpravo pod žlutou čárou je rychlý pohled. Je tam název v síti, adresa, jestli jde ven kabel nebo Wi-Fi, přenos, jak dlouho zařízení běží a teplota procesoru. Pak volné místo a SMART. Vidí to i uživatel, který správu nedělá.",
+                "Na ploše vpravo pod žlutou čárou je rychlý pohled. Je tam název v síti, adresa, jestli jde ven kabel nebo Wi-Fi, přenos, jak dlouho zařízení běží a teplota procesoru. Pak volné místo a SMART. U zrcadla je i jeho stav, tedy i synchronizace a kolik procent už je hotovo. Dokud se zrcadlo skládá, ukáže i rychlost a zbývající čas a pohled se sám obnovuje. Vidí to i uživatel, který správu nedělá.",
             ],
         },
         {
@@ -105,7 +147,8 @@ def texty():
             "nazev": "Zavírání",
             "odstavce": [
                 "Když okno jen otevřeš, nic nezměníš a dáš Zavřít, zavře se hned. Nic se neukládá.",
-                "Když nějakou hodnotu změníš a dáš Zavřít, naskočí ukládání změn. Změna se uloží a předchozí stránka se znovu načte.",
+                "Při zakládání nebo úpravě účtu Zavřít zahodí neuložené změny. Změny uloží jen Potvrdit a uložit.",
+                "V ostatních oknech, která ukládají při zavření, po změně hodnoty a kliknutí na Zavřít naskočí ukládání. Pak se předchozí stránka znovu načte.",
                 "Smazání složky, odebrání, formát a přidání disku jsou změna. Zavřít samo nic neprovede. Odebrání se potvrdí slovem ODEBRAT. Formát, přidání disku a založení zrcadla slovem SMAZAT.",
             ],
         },
@@ -136,11 +179,7 @@ def texty():
         },
         {
             "nazev": "Licence",
-            "odstavce": [
-                "PISM je poskytován zdarma pod vlastní licencí GrosiStudia License.",
-                "Software může kdokoliv zdarma stáhnout, instalovat a používat. Zdrojový kód je veřejně dostupný k nahlížení a studijním účelům.",
-                "Úpravy zdrojového kódu, vytváření odvozených verzí, forků a další distribuce softwaru nejsou bez předchozího písemného souhlasu GrosiStudia povoleny.",
-                "Plné znění licence je GrosiStudia License.",
-            ],
+            "odstavce": [],
+            "licence": _licence(),
         },
     ]}

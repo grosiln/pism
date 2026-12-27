@@ -91,6 +91,8 @@ def _klic_slozky(zaznam):
 
 def _koren_slozek(klic):
     if klic == "hlavni":
+        if not stroj.MISTO.is_mount():
+            raise stroj.StrojChyba("Disk není.")
         return stroj.SLOZKY_DIR
     for misto in stroj.mista_pro_slozky():
         if misto["klic"] == klic:
@@ -108,7 +110,10 @@ def _cesta_slozky(nazev, klic=None):
             raise stroj.StrojChyba("Složka není.")
         klic = _klic_slozky(zaznam)
     koren = _koren_slozek(klic)
-    cesta = (koren / nazev).resolve()
+    cesta = koren / nazev
+    if koren.is_symlink() or cesta.is_symlink():
+        raise stroj.StrojChyba("Složka nejde poznat.")
+    cesta = cesta.resolve()
     if cesta.parent != koren.resolve():
         raise stroj.StrojChyba("Složka nejde poznat.")
     return cesta
@@ -186,6 +191,8 @@ def _samba():
             cesta = _cesta_slozky(nazev)
         except stroj.StrojChyba:
             continue
+        if not cesta.is_dir():
+            continue
         _srovnej_obsah(cesta)
         radky.extend([
             f"[{nazev}]",
@@ -208,13 +215,56 @@ def _samba():
         if include not in text:
             stroj.SMB_HLAVNI.write_text(text.rstrip() + "\n" + include + "\n", encoding="utf-8")
     subprocess.run(["systemctl", "disable", "--now", "samba-ad-dc"], capture_output=True)
-    stroj._beh(["systemctl", "enable", "--now", "smbd"])
-    stroj._beh(["systemctl", "restart", "smbd"])
-    subprocess.run(["systemctl", "restart", "nmbd"], capture_output=True)
+    if stroj._jednotka_zapnuta("smbd"):
+        stroj._beh(["systemctl", "enable", "--now", "smbd"])
+        stroj._beh(["systemctl", "restart", "smbd"])
+        subprocess.run(["systemctl", "enable", "--now", "nmbd"], capture_output=True)
+        subprocess.run(["systemctl", "restart", "nmbd"], capture_output=True)
+    else:
+        subprocess.run(["systemctl", "disable", "--now", "smbd"], capture_output=True)
+        subprocess.run(["systemctl", "disable", "--now", "nmbd"], capture_output=True)
     _obnov_ftp()
 
 
+def dopln_slozky_z_disku():
+    data = _nacti_slozky()
+    zmena = False
+    for misto in stroj.mista_pro_slozky():
+        koren = Path(misto["misto"]) / "slozky"
+        if koren.is_symlink() or not koren.is_dir():
+            continue
+        try:
+            deti = list(koren.iterdir())
+        except OSError:
+            continue
+        for cesta in deti:
+            try:
+                if cesta.is_symlink() or not cesta.is_dir():
+                    continue
+            except OSError:
+                continue
+            nazev = cesta.name
+            if nazev == "global" or not stroj.JMENO_SLOZKY.fullmatch(nazev):
+                continue
+            if nazev in data:
+                continue
+            data[nazev] = {"prava": {}, "disk": misto["klic"]}
+            try:
+                stroj._vlastnik(cesta)
+            except OSError:
+                pass
+            zmena = True
+    if zmena:
+        _uloz_slozky(data)
+        try:
+            _samba()
+        except Exception:
+            pass
+    return zmena
+
+
 def slozky():
+    dopln_slozky_z_disku()
     mista = stroj.mista_pro_slozky()
     return {
         "slozky": _nacti_slozky(),
@@ -443,7 +493,12 @@ def _obnov_ftp_ted():
         for nazev, zaznam in slozky.items():
             pravo = _pravo_kanalu(zaznam.get("prava") or {}, ucet, "ftp")
             if pravo in {"cteni", "zapis"}:
-                pristupy.append((nazev, pravo))
+                try:
+                    zdroj = _cesta_slozky(nazev)
+                except stroj.StrojChyba:
+                    continue
+                if zdroj.is_dir():
+                    pristupy.append((nazev, pravo, zdroj))
         if not pristupy:
             continue
         domov = FTP_KOREN / ucet
@@ -451,13 +506,7 @@ def _obnov_ftp_ted():
         os.chown(domov, 0, 0)
         os.chmod(domov, 0o755)
         stroj._beh(["usermod", "-d", str(domov), ucet])
-        for nazev, pravo in pristupy:
-            try:
-                zdroj = _cesta_slozky(nazev)
-            except stroj.StrojChyba:
-                continue
-            if not zdroj.is_dir():
-                continue
+        for nazev, pravo, zdroj in pristupy:
             cil = domov / nazev
             cil.mkdir()
             stroj._beh(["mount", "--bind", str(zdroj), str(cil)])

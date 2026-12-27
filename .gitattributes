@@ -6,3 +6,6 @@
 *.html text eol=lf
 *.service text eol=lf
 pism/pism-sit text eol=lf
+otisk.txt text eol=lf
+verze.txt text eol=lf
+*.sig binary

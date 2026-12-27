@@ -10,8 +10,12 @@ const hesloUkaz = document.querySelector("#heslo-ukaz");
 const znovuPole = document.querySelector("#znovu-pole");
 const znovu = document.querySelector("#znovu");
 const znovuUkaz = document.querySelector("#znovu-ukaz");
+const pravidlaHesla = document.querySelector("#pravidla-hesla");
+const kontrolaHesla = document.querySelector("#kontrola-hesla");
+const povoleneZnakyHesla = document.querySelector("#povolene-znaky-hesla");
 const hlaseni = document.querySelector("#hlaseni");
 const odeslat = document.querySelector("#odeslat");
+const vstupObnovit = document.querySelector("#vstup-obnovit");
 const vstupOdhlasit = document.querySelector("#vstup-odhlasit");
 const ikony = document.querySelector("#ikony");
 const kdo = document.querySelector("#kdo");
@@ -30,6 +34,7 @@ let behOdpocet = 0;
 let cekaNaUlozeni = false;
 let ulozitRozpracovane = null;
 let jeZmena = null;
+let ulozeniPriZavreni = true;
 let poNavratu = null;
 let obnovitSekci = null;
 let opustitStranku = false;
@@ -48,6 +53,11 @@ function t(text) {
 }
 
 let zmenaHesla = false;
+let pravidlaPrvnihoHesla = null;
+let stavyPravidelHesla = {};
+let ukladamPrvniHeslo = false;
+let udajeStroje = { jmeno: "", adresa: "", rezim: "" };
+const vstupStroj = document.querySelector("#vstup-stroj");
 let otevrenaPolozka = null;
 let sitZprava = "";
 let casZprava = "";
@@ -62,6 +72,7 @@ const tvary = {
   sluzby: '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><rect x="8" y="8" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="26" y="28" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 20 v8 h18 v-8" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   cas: '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 14 v11 l7 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   system: '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 20 v12" stroke="currentColor" stroke-width="2"/><circle cx="24" cy="15" r="1.6" fill="currentColor"/></svg>',
+  vetrak: '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><circle cx="24" cy="24" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 8 c8 4 10 10 8 16 M40 24 c-4 8 -10 10 -16 8 M24 40 c-8 -4 -10 -10 -8 -16 M8 24 c4 -8 10 -10 16 -8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   napoveda: '<svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M18 19 a6 6 0 1 1 8 5 c-2 1.4-2 2-2 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="24" cy="33" r="1.6" fill="currentColor"/></svg>',
   studio: '<img src="/grosistudio-logo.png" alt="" width="46" height="46">',
   dar: '<svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"><path d="M24 40 s-12-7.4-16.5-14.2C4.2 21.2 6.2 15 11.6 13.6 15.4 12.6 18.6 14.2 24 19.2c5.4-5 8.6-6.6 12.4-5.6 5.4 1.4 7.4 7.6 4.1 12.2C36 32.6 24 40 24 40z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>',
@@ -75,6 +86,7 @@ const panely = {
   slozky: nactiSlozky,
   sluzby: nactiSluzby,
   cas: nactiCas,
+  vetrak: nactiVetrak,
   system: nactiSystem,
   napoveda: nactiNapovedu,
   dar: nactiDar,
@@ -209,10 +221,16 @@ async function odejitSUlozenim(nahrazeni) {
   }
 }
 
+function zavriRozpracovanyEdit() {
+  if (cekaNaUlozeni) return;
+  if (ulozeniPriZavreni) odejitSUlozenim();
+  else zavriEdit();
+}
+
 function odejitZPrehledu() {
   if (cekaNaUlozeni) return;
   if (!edit.classList.contains("skryte")) {
-    odejitSUlozenim();
+    zavriRozpracovanyEdit();
     return;
   }
   ukazOknoHlaseni("");
@@ -223,11 +241,14 @@ function odejitZPrehledu() {
   ulozitRozpracovane = null;
   jeZmena = null;
   okno.classList.add("skryte");
+  zastavObnovuDisku();
   nactiPrehled();
 }
 
-function otevriEdit(nazev, obsah) {
+function otevriEdit(nazev, obsah, { ulozitPriZavreni = true, male = false } = {}) {
   zastavMereni();
+  ulozeniPriZavreni = ulozitPriZavreni;
+  edit.classList.toggle("edit-male", male);
   edit.dataset.nazev = nazev;
   editNazev.textContent = t(nazev);
   ukazEditHlaseni("");
@@ -270,31 +291,117 @@ function poleHesla(vstup) {
   return el("div", { class: "heslo-rada" }, [vstup, tlacitko]);
 }
 
-function ukazVstup(zmena) {
+function ukazStroj() {
+  if (!vstupStroj) return;
+  vstupStroj.replaceChildren();
+  if (udajeStroje.jmeno) {
+    const radek = document.createElement("p");
+    radek.append(document.createTextNode("hostname "));
+    const tucne = document.createElement("strong");
+    tucne.textContent = udajeStroje.jmeno;
+    radek.append(tucne);
+    vstupStroj.append(radek);
+  }
+  if (udajeStroje.adresa) {
+    const radek = document.createElement("p");
+    radek.append(document.createTextNode(t("Adresa") + " "));
+    const tucne = document.createElement("strong");
+    tucne.textContent = udajeStroje.adresa;
+    radek.append(tucne);
+    if (udajeStroje.rezim === "pevna") radek.append(document.createTextNode(" · " + t("statická")));
+    else if (udajeStroje.rezim === "dhcp") radek.append(document.createTextNode(" · DHCP"));
+    vstupStroj.append(radek);
+  }
+}
+
+function aktualizujKontroluHesla() {
+  if (!zmenaHesla) return false;
+  const pravidla = pravidlaPrvnihoHesla;
+  if (!pravidla) {
+    odeslat.disabled = true;
+    return false;
+  }
+  const znaky = Array.from(heslo.value);
+  const jeCislice = (znak) => znak >= "0" && znak <= "9";
+  const jeSpecialni = (znak) => pravidla.specialni_znaky.includes(znak);
+  const vysledky = {
+    delka: znaky.length >= pravidla.delka,
+    velka: znaky.filter((znak) => /\p{Lu}/u.test(znak)).length >= pravidla.velka,
+    cislice: znaky.filter(jeCislice).length >= pravidla.cislice,
+    specialni: znaky.some(jeSpecialni),
+    povolene: znaky.length > 0 && znaky.every((znak) => /[\p{L}\p{M}]/u.test(znak) || jeCislice(znak) || jeSpecialni(znak)),
+    shoda: znovu.value !== "" && znovu.value === heslo.value
+  };
+  Object.entries(vysledky).forEach(([klic, splneno]) => {
+    const stav = stavyPravidelHesla[klic];
+    const text = t(splneno ? "Splněno" : "Nesplněno");
+    if (stav.textContent !== text) stav.textContent = text;
+    stav.classList.toggle("splneno", splneno);
+  });
+  const lzeUlozit = Object.values(vysledky).every(Boolean) && !ukladamPrvniHeslo;
+  odeslat.disabled = !lzeUlozit;
+  return lzeUlozit;
+}
+
+function prelozVstup() {
+  nadpis.textContent = t(zmenaHesla ? "Změna hesla" : "Přihlášení");
+  popis.textContent = t(zmenaHesla
+    ? "Nastav nové heslo správce, nebo obnov konfiguraci ze zálohy."
+    : "Napiš účet a heslo.");
+  odeslat.textContent = t(zmenaHesla ? "Nastavit nové heslo" : "Vstoupit");
+  if (!zmenaHesla) return;
+  const pravidla = pravidlaPrvnihoHesla;
+  if (!pravidla) {
+    ukazHlaseni("Podmínky pro nové heslo se nepodařilo načíst. Obnov stránku.");
+    return;
+  }
+  const popisy = [
+    ["delka", t("Alespoň {pocet} znaků").replace("{pocet}", pravidla.delka)],
+    ["velka", t("Velká písmena (nejméně {pocet})").replace("{pocet}", pravidla.velka)],
+    ["cislice", t("Číslice 0–9 (nejméně {pocet})").replace("{pocet}", pravidla.cislice)],
+    ["specialni", t("Alespoň 1 povolený speciální znak")],
+    ["povolene", t("Jen písmena, číslice 0–9 a uvedené speciální znaky")],
+    ["shoda", t("Obě hesla se shodují")]
+  ];
+  stavyPravidelHesla = {};
+  kontrolaHesla.replaceChildren(...popisy.map(([klic, text]) => {
+    const stav = el("span", { class: "stav-hesla" });
+    stavyPravidelHesla[klic] = stav;
+    return el("li", {}, [document.createTextNode(text + " – "), stav]);
+  }));
+  povoleneZnakyHesla.textContent = t("Povolené speciální znaky:") + " " + Array.from(pravidla.specialni_znaky).join(" ");
+  aktualizujKontroluHesla();
+}
+
+function ukazVstup(zmena, pravidla = null) {
   zmenaHesla = !!zmena;
+  pravidlaPrvnihoHesla = pravidla;
   plocha.classList.add("skryte");
   okno.classList.add("skryte");
+  zastavObnovuDisku();
   zrusOdpocet();
   zavriEdit();
   zastavMereni();
   vstup.classList.remove("skryte");
-  nadpis.textContent = t(zmenaHesla ? "Změna hesla" : "Přihlášení");
-  popis.textContent = t(zmenaHesla
-    ? "Výchozí heslo musíš hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud ho nezměníš, do PISM se nedostaneš."
-    : "Napiš účet a heslo.");
+  ukazStroj();
   ucetPole.classList.toggle("skryte", zmenaHesla);
   ucetVstup.required = !zmenaHesla;
   znovuPole.classList.toggle("skryte", !zmenaHesla);
   znovu.required = zmenaHesla;
   hesloUkaz.classList.toggle("skryte", !zmenaHesla);
   vstupOdhlasit.classList.toggle("skryte", !zmenaHesla);
-  odeslat.textContent = t(zmenaHesla ? "Uložit heslo" : "Vstoupit");
+  vstupObnovit.classList.toggle("skryte", !zmenaHesla);
+  pravidlaHesla.classList.toggle("skryte", !zmenaHesla || !pravidla);
+  if (zmenaHesla && pravidla) heslo.setAttribute("aria-describedby", "povolene-znaky-hesla");
+  else heslo.removeAttribute("aria-describedby");
+  odeslat.disabled = zmenaHesla;
   heslo.autocomplete = zmenaHesla ? "new-password" : "current-password";
   ukazHlaseni("");
   heslo.value = "";
   znovu.value = "";
   nastavUkazani(heslo, hesloUkaz, false);
   nastavUkazani(znovu, znovuUkaz, false);
+  prelozVstup();
   if (!zmenaHesla && !ucetVstup.value) ucetVstup.value = "admin";
   (zmenaHesla ? heslo : ucetVstup).focus();
 }
@@ -575,6 +682,8 @@ function popisMista(disk) {
 function kartaZrcadla(disk) {
   const deti = [el("h3", { text: "Zrcadlo" })];
   if (disk.stav_text) deti.push(el("p", { class: "poznamka", text: disk.stav_text }));
+  if (disk.skladani_rychlost) deti.push(el("p", { class: "poznamka", text: "Rychlost " + disk.skladani_rychlost + "." }));
+  if (disk.skladani_zbyva) deti.push(el("p", { class: "poznamka", text: "Zbývá " + disk.skladani_zbyva + "." }));
   const cleny = disk.cleny_disky || [];
   if (cleny.length) {
     cleny.forEach((clen) => {
@@ -617,30 +726,47 @@ function otevriHlaseniDisku(nazev, text) {
 }
 
 async function otevriPridatDisk() {
+  otevriHlaseniDisku("Přidat disk", "Načítám…");
+  const nacitani = editTelo.firstElementChild;
+  const staleOtevreno = () => !edit.classList.contains("skryte") && editTelo.firstElementChild === nacitani;
   let data;
   try {
-    data = await api("/api/disky");
+    data = await api("/api/disky/k-pridani");
   } catch (chyba) {
-    otevriHlaseniDisku("Přidat disk", chyba.message);
+    if (staleOtevreno()) otevriHlaseniDisku("Přidat disk", chyba.message);
     return;
   }
+  if (!staleOtevreno()) return;
   const kandidati = data.kandidati || [];
   if (!kandidati.length) {
     otevriHlaseniDisku("Přidat disk", "Není disk k dispozici.");
     return;
   }
-  const deti = [el("p", { class: "poznamka", text: "Vyber disk a přidej ho jen pro sdílení. RAID se tím nezaloží. Po SMAZAT se smaže jen ten vybraný. Ostatní disky zůstanou." })];
-  kandidati.forEach((disk) => {
-    const potvrzeni = el("input", { type: "text", placeholder: "SMAZAT", autocomplete: "off" });
-    const ulozit = el("button", { type: "button", className: "nebezpeci", textContent: "Potvrdit a přidat" });
-    ulozit.addEventListener("click", () => odejitSUlozenim(async () => {
-      if (potvrzeni.value !== t("SMAZAT")) throw new Error("Pro přidání disku napiš SMAZAT.");
-      await api("/api/disky/svazek", { potvrzeni: potvrzeni.value, disk: disk.jmeno });
-    }));
-    deti.push(
-      el("p", { class: "poznamka", text: [disk.model, disk.velikost, disk.pripojeni].filter(Boolean).join(" · ") }),
-      radekFormulare([potvrzeni, ulozit])
-    );
+  const deti = kandidati.map((disk) => {
+    const cil = { disk: disk.jmeno, totoznost: disk.totoznost };
+    const obsah = [el("h3", { text: [disk.jmeno, disk.model, disk.velikost, disk.pripojeni].filter(Boolean).join(" · ") })];
+    if (disk.hlaseni) obsah.push(el("p", { class: "poznamka", text: disk.hlaseni }));
+    for (const oddil of disk.oddily || []) {
+      obsah.push(radekFormulare([
+        el("span", { text: [oddil.jmeno, oddil.nazev, oddil.velikost, "ext4"].filter(Boolean).join(" · ") }),
+        tlacitkoAkce("Připojit bez mazání", () => odejitSUlozenim(() => api("/api/disky/pripojit", {
+          ...cil, oddil: oddil.jmeno, uuid: oddil.uuid
+        })))
+      ]));
+    }
+    if (disk.format) {
+      obsah.push(tlacitkoAkce("Naformátovat na ext4", () => otevriPotvrzeni(
+        "Naformátovat na ext4",
+        [
+          t("Vybraný disk:") + " " + [disk.jmeno, disk.model, disk.velikost, disk.pripojeni].filter(Boolean).join(" · "),
+          "PISM smaže všechna data na vybraném disku, vytvoří jeden oddíl ext4 a připraví ho pro sdílení."
+        ],
+        "SMAZAT",
+        "Naformátovat na ext4",
+        (potvrzeni) => api("/api/disky/svazek", { ...cil, potvrzeni })
+      )));
+    }
+    return el("div", { class: "blok" }, obsah);
   });
   otevriEdit("Přidat disk", el("div", {}, deti));
   pripravUlozeni(null);
@@ -692,7 +818,7 @@ function otevriPotvrzeni(nazev, vety, slovo, tlacitkoNazev, potvrdit) {
   pripravUlozeni(null);
 }
 
-function otevriOdebrani(nazev, uvod, bez, se, zaskrtnuti, potvrdit) {
+function otevriOdebrani(nazev, uvod, bez, se, zaskrtnuti, potvrdit, lzeSmazat = true) {
   const zaskrt = el("input", { type: "checkbox" });
   const veta = el("p", { class: "poznamka", text: bez });
   zaskrt.addEventListener("change", () => {
@@ -706,7 +832,7 @@ function otevriOdebrani(nazev, uvod, bez, se, zaskrtnuti, potvrdit) {
   }));
   otevriEdit(nazev, el("div", {}, [
     ...uvod.map((text) => el("p", { class: "poznamka", text })),
-    el("label", { class: "volba" }, [zaskrt, el("span", { text: zaskrtnuti })]),
+    ...(lzeSmazat ? [el("label", { class: "volba" }, [zaskrt, el("span", { text: zaskrtnuti })])] : []),
     veta,
     el("p", { class: "poznamka", text: "Pro potvrzení napiš ODEBRAT." }),
     radekFormulare([potvrzeni, tlacitko])
@@ -714,14 +840,16 @@ function otevriOdebrani(nazev, uvod, bez, se, zaskrtnuti, potvrdit) {
   pripravUlozeni(null);
 }
 
-function otevriOdebraniDisku(klic, model) {
+function otevriOdebraniDisku(klic, model, lzeSmazat, oddil) {
   otevriOdebrani(
     model ? "Odebrat " + model : "Odebrat disk",
-    ["Disk se vyřadí z PISM. Složky na něm ze seznamu zmizí. Ostatní disky i zrcadlo zůstanou. Účty zůstanou."],
-    "Disk se nesmaže a data na něm zůstanou. Jiný Linux je přečte přímo. Ve Windows se samy neotevřou.",
+    [oddil ? "Oddíl se odpojí od PISM. Ostatní oddíly se nezmění."
+      : "Disk se vyřadí z PISM. Složky na něm ze seznamu zmizí. Ostatní disky i zrcadlo zůstanou. Účty zůstanou."],
+    oddil ? "Data na oddílu zůstanou." : "Disk se nesmaže a data na něm zůstanou. Jiný Linux je přečte přímo. Ve Windows se samy neotevřou.",
     "Disk se smaže a data nejdou vrátit.",
     "Smazat data na disku",
-    (smazat, potvrzeni) => api("/api/disky/odebrat", { potvrzeni, disk: klic || "hlavni", smazat })
+    (smazat, potvrzeni) => api("/api/disky/odebrat", { potvrzeni, disk: klic || "hlavni", smazat }),
+    lzeSmazat
   );
 }
 
@@ -831,7 +959,17 @@ async function otevriBetaRaid() {
   }
 }
 
+let diskyCasovac = 0;
+
+function zastavObnovuDisku() {
+  if (diskyCasovac) {
+    clearTimeout(diskyCasovac);
+    diskyCasovac = 0;
+  }
+}
+
 async function nactiDisky() {
+  zastavObnovuDisku();
   const data = await api("/api/disky");
   const seznam = el("div", { class: "disky-seznam" });
   (data.disky || []).forEach((disk) => {
@@ -844,9 +982,11 @@ async function nactiDisky() {
       el("p", { class: "poznamka", text: textDisku(disk) })
     ];
     if (!disk.systemovy) {
+      const oddil = disk.pripojeny_oddil;
+      if (oddil) deti.push(el("p", { class: "poznamka", text: t("Připojený oddíl:") + " " + oddil }));
       deti.push(el("div", { class: "akce" }, [
-        tlacitkoAkce("Odebrat", () => otevriOdebraniDisku(disk.klic, disk.model)),
-        tlacitkoAkce("Formát", () => otevriFormatDisku(disk.klic, disk.model)),
+        tlacitkoAkce("Odebrat", () => otevriOdebraniDisku(disk.klic, disk.model, disk.lze_formatovat, oddil)),
+        ...(disk.lze_formatovat ? [tlacitkoAkce("Formát", () => otevriFormatDisku(disk.klic, disk.model))] : []),
         tlacitkoSmart(disk.klic)
       ]));
     }
@@ -860,6 +1000,11 @@ async function nactiDisky() {
     el("div", { class: "na-sirku" }, [seznam]),
     el("div", { class: "akce na-sirku" }, [pridat, raid])
   );
+  if ((data.disky || []).some((disk) => disk.skladani) && !okno.classList.contains("skryte") && okno.dataset.nazev === "Disky") {
+    diskyCasovac = setTimeout(() => {
+      nactiDisky().catch(() => {});
+    }, 3000);
+  }
 }
 
 let uzivateleVyber = "";
@@ -952,7 +1097,7 @@ function otevriNovyUcet() {
     poleRadku("heslo:", poleHesla(hesloUctu)),
     poleRadku("typ účtu:", typ.blok),
     ulozit
-  ]));
+  ]), { ulozitPriZavreni: false });
   pripravUlozeni(async () => {
     await api("/api/uzivatele", {
       ucet: jmeno.value,
@@ -996,7 +1141,7 @@ function otevriUcet(ucet) {
       ? "Posledního správce nejde změnit na uživatele, vypnout ani smazat. Heslo vyplň, jen když ho měníš."
       : "Heslo vyplň, jen když ho měníš. Vypnutý účet zůstane v seznamu a do PISM, do sdílení ani do FTP se nedostane. Smazání nechá složky být a přístup k nim zmizí." }),
     el("div", { class: "akce" }, [ulozit, smazat])
-  ]));
+  ]), { ulozitPriZavreni: false });
   pripravUlozeni(async () => {
     const novyTyp = typ.spravce.checked ? "spravce" : "uzivatel";
     await api("/api/uzivatele/upravit", {
@@ -1341,6 +1486,82 @@ async function nactiAktualizace() {
   pripravUlozeni(null);
 }
 
+function procentaVetraku() {
+  const volby = [];
+  for (let cislo = 0; cislo <= 100; cislo += 10) volby.push(cislo);
+  return volby;
+}
+
+async function nactiVetrak() {
+  const data = await api("/api/vetrak");
+  const pin = el("select");
+  (data.piny || []).forEach((cislo) => pin.append(el("option", { value: String(cislo), text: "Pin " + cislo })));
+  pin.value = String(data.pin || 8);
+  const rucne = el("input", { type: "radio", name: "rezim-vetraku" });
+  const krivka = el("input", { type: "radio", name: "rezim-vetraku" });
+  rucne.checked = data.rezim === "rucne";
+  krivka.checked = data.rezim !== "rucne";
+  const procent = el("select");
+  procentaVetraku().forEach((cislo) => procent.append(el("option", { value: String(cislo), text: cislo + " %" })));
+  procent.value = String(data.procent || 0);
+  const kroky = el("div", { class: "vetrak-krivka" });
+  function pridejKrok(krok) {
+    const teplota = el("input", { type: "number", min: "20", max: "90", value: String((krok && krok.teplota) || 40) });
+    const vykon = el("select");
+    procentaVetraku().forEach((cislo) => vykon.append(el("option", { value: String(cislo), text: cislo + " %" })));
+    vykon.value = String((krok && krok.procent) || 0);
+    const smaz = el("button", { type: "button", className: "male", textContent: "Odebrat stupeň" });
+    const radek = el("div", { class: "rada" }, [
+      el("span", { text: "Od" }),
+      teplota,
+      el("span", { text: "°C" }),
+      vykon,
+      smaz
+    ]);
+    smaz.addEventListener("click", () => radek.remove());
+    kroky.append(radek);
+  }
+  (data.krivka || []).forEach(pridejKrok);
+  const pridat = el("button", { type: "button", className: "male", textContent: "Přidat stupeň" });
+  pridat.addEventListener("click", () => pridejKrok({ teplota: 40, procent: 70 }));
+  const ulozit = el("button", { type: "button", className: "male", textContent: "Potvrdit a uložit" });
+  ulozit.addEventListener("click", async () => {
+    ukazOknoHlaseni("");
+    const novaKrivka = [];
+    kroky.querySelectorAll(".rada").forEach((radek) => {
+      const pole = radek.querySelectorAll("input, select");
+      novaKrivka.push({ teplota: Number(pole[0].value), procent: Number(pole[1].value) });
+    });
+    try {
+      await api("/api/vetrak", {
+        pin: Number(pin.value),
+        rezim: rucne.checked ? "rucne" : "krivka",
+        procent: Number(procent.value),
+        krivka: novaKrivka
+      });
+      await nactiVetrak();
+    } catch (chyba) {
+      ukazOknoHlaseni(chyba.message);
+    }
+  });
+  const stav = [];
+  if (data.teplota) stav.push(pole("Teplota", data.teplota + " °C"));
+  stav.push(pole("Teď", (data.ted || 0) + " %"));
+  oknoTelo.replaceChildren(
+    el("div", { class: "na-sirku" }, [
+      ...stav,
+      el("p", { class: "poznamka", text: "Pin je číslo na liště Raspberry Pi. Ovládání větráku patří na pin, který k němu vede." }),
+      el("label", { class: "pole" }, [el("span", { text: "Pin" }), pin]),
+      el("label", { class: "volba" }, [rucne, el("span", { text: "Ručně" })]),
+      el("label", { class: "pole" }, [el("span", { text: "Otáčky" }), procent]),
+      el("label", { class: "volba" }, [krivka, el("span", { text: "Podle křivky" })]),
+      el("p", { class: "poznamka", text: "Křivka říká, od jaké teploty mají platit které otáčky. Při chladnutí otáčky klesnou o pět stupňů níž." }),
+      kroky,
+      el("div", { class: "akce" }, [pridat, ulozit])
+    ])
+  );
+}
+
 async function nactiSystem() {
   const data = await api("/api/system");
   oknoTelo.replaceChildren(
@@ -1354,13 +1575,122 @@ async function nactiSystem() {
     pole("Běží", data.beh),
     pole("Teplota", data.teplota),
     pole("Paměť", data.pamet),
-    pole("Větrák", data.vetrak || "Na tomto zařízení není dostupné.")
+    pole("Větrák", data.vetrak || "Na tomto zařízení není dostupné."),
+    el("div", { class: "blok na-sirku" }, [
+      el("h3", { text: "Záloha konfigurace" }),
+      radekFormulare([
+        tlacitkoAkce("Stáhnout zálohu", () => otevriZalohu(false)),
+        tlacitkoAkce("Obnovit konfiguraci", () => otevriZalohu(true))
+      ])
+    ])
   );
 }
 
-function nactiNapovedu() {
+function otevriZalohu(obnova) {
+  const nazev = obnova ? "Obnovit konfiguraci" : "Stáhnout zálohu";
+  const soubor = el("input", { type: "file", accept: ".pism" });
+  const klic = el("input", { type: "password", autocomplete: obnova ? "off" : "new-password", maxLength: 1024 });
+  const znovu = el("input", { type: "password", autocomplete: "new-password", maxLength: 1024 });
+  const potvrzeni = el("input", { type: "checkbox" });
+  const deti = obnova ? [
+    el("p", { class: "poznamka", text: "Obnova nahradí nastavení a účty. Uživatelská data na datových discích nezmění." }),
+    el("label", { class: "pole" }, [el("span", { text: "Soubor zálohy" }), soubor])
+  ] : [
+    el("p", { class: "poznamka", text: "Záloha obsahuje nastavení a účty, ne soubory z datových disků. Bez hesla ji neobnovíš." }),
+    el("p", { class: "poznamka", text: "Heslo k záloze musí mít alespoň 12 znaků." })
+  ];
+  deti.push(el("label", { class: "pole" }, [el("span", { text: "Heslo k záloze" }), poleHesla(klic)]));
+  if (obnova) {
+    deti.push(el("label", { class: "poznamka" }, [potvrzeni, el("span", { text: " Potvrzuji nahrazení konfigurace." })]));
+  } else {
+    deti.push(el("label", { class: "pole" }, [el("span", { text: "Heslo k záloze znovu" }), poleHesla(znovu)]));
+  }
+  const proved = tlacitkoAkce(nazev, async () => {
+    const vybrany = soubor.files[0];
+    if (!klic.value || (obnova ? !vybrany || !potvrzeni.checked : [...klic.value].length < 12 || klic.value !== znovu.value)) return;
+    if (obnova && vybrany.size > 2_000_000) {
+      ukazEditHlaseni("Soubor zálohy je příliš velký.");
+      return;
+    }
+    cekaNaUlozeni = true;
+    [proved, klic, znovu, soubor, potvrzeni, editZavrit].forEach((uzel) => { uzel.disabled = true; });
+    ukazEditHlaseni(obnova ? "Obnovuji konfiguraci…" : "Připravuji zálohu…");
+    try {
+      if (obnova) {
+        const data = await api("/api/zaloha/obnovit", { soubor: await vybrany.text(), heslo: klic.value, potvrzeno: true });
+        cekaNaUlozeni = false;
+        zavriEdit();
+        ucetVstup.value = "";
+        pouzijJazyk(data.jazyk);
+        await nacti();
+        ukazHlaseni("Konfigurace byla obnovena. Přihlas se původním účtem a heslem a restartuj zařízení.");
+      } else {
+        const data = await api("/api/zaloha/stahnout", { heslo: klic.value, jazyk });
+        const url = URL.createObjectURL(new Blob([data.soubor], { type: "application/octet-stream" }));
+        const odkaz = el("a", { href: url, download: "pism-konfigurace-" + new Date().toISOString().slice(0, 10) + ".pism" });
+        document.body.append(odkaz);
+        odkaz.click();
+        odkaz.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        klic.value = znovu.value = "";
+        ukazEditHlaseni("Záloha byla připravena ke stažení.");
+      }
+    } catch (chyba) {
+      ukazEditHlaseni(chyba.message);
+    } finally {
+      cekaNaUlozeni = false;
+      [klic, znovu, soubor, potvrzeni, editZavrit].forEach((uzel) => { uzel.disabled = false; });
+      kontrola();
+    }
+  });
+  function kontrola() {
+    proved.disabled = cekaNaUlozeni || !klic.value ||
+      (obnova ? !soubor.files.length || !potvrzeni.checked : [...klic.value].length < 12 || klic.value !== znovu.value);
+  }
+  [soubor, potvrzeni].forEach((uzel) => uzel.addEventListener("change", kontrola));
+  [klic, znovu].forEach((uzel) => uzel.addEventListener("input", kontrola));
+  kontrola();
+  deti.push(el("div", { class: "akce" }, [proved]));
+  otevriEdit(nazev, el("div", {}, deti), { ulozitPriZavreni: false });
+  pripravUlozeni(null);
+  (obnova ? soubor : klic).focus();
+}
+
+function vypisLicence(text) {
+  const obsah = el("div", { class: "napoveda-licence" });
+  let seznam = null;
+  for (const radek of text.split("\n")) {
+    let uzel;
+    if (radek.startsWith("- ")) {
+      if (!seznam) {
+        seznam = el("ul");
+        obsah.append(seznam);
+      }
+      uzel = el("li");
+      uzel.textContent = radek.slice(2);
+      seznam.append(uzel);
+      continue;
+    }
+    seznam = null;
+    if (!radek.trim()) continue;
+    if (radek === "---") {
+      obsah.append(el("hr"));
+      continue;
+    }
+    const nadpis = radek.match(/^(#{1,2}) (.+)$/);
+    const tucne = radek.match(/^\*\*(.+)\*\*$/);
+    uzel = el(nadpis ? (nadpis[1].length === 1 ? "h3" : "h4") : "p");
+    const cil = tucne ? uzel.appendChild(el("strong")) : uzel;
+    // Text licence se nesmí měnit překladovým slovníkem rozhraní.
+    cil.textContent = nadpis ? nadpis[2] : tucne ? tucne[1] : radek;
+    obsah.append(uzel);
+  }
+  return obsah;
+}
+
+function nactiNapovedu(vychozi = "", vybrana = vychozi) {
   oknoTelo.replaceChildren(el("p", { class: "poznamka na-sirku", text: "Načítám…" }));
-  api("/api/napoveda").then((data) => {
+  return api("/api/napoveda").then((data) => {
     if (okno.classList.contains("skryte") || okno.dataset.nazev !== "Nápověda") return;
     const casti = data.casti || [];
     const seznam = el("div", { class: "napoveda-seznam" });
@@ -1370,10 +1700,28 @@ function nactiNapovedu() {
         tlacitko.classList.toggle("vybrano", index === poradi);
       });
       const cast = casti[poradi] || {};
+      if (otevrenaPolozka?.id === "napoveda") otevrenaPolozka.vybranaKapitola = cast.nazev;
+      if (cast.licence) {
+        const text = cast.licence[jazyk];
+        const odkaz = el("a", {
+          text: "Plné znění licence na GitHubu",
+          href: "https://github.com/grosiln/pism/blob/main/GrosiStudia%20License",
+          target: "_blank",
+          rel: "noopener noreferrer"
+        });
+        vypis.replaceChildren(
+          text ? vypisLicence(text) : el("h3", { text: cast.nazev }),
+          el("p", { class: "poznamka" }, [odkaz])
+        );
+        return;
+      }
       const odstavce = cast.odstavce || [];
       vypis.replaceChildren(
         el("h3", { text: cast.nazev || "" }),
-        ...odstavce.map((veta) => el("p", { class: "poznamka", text: veta }))
+        ...odstavce.map((veta) => el("p", { class: "poznamka", text: veta })),
+        ...(vychozi === "Disky" && cast.nazev === "Disky" ? [
+          tlacitkoAkce("Pokračovat do správy disků", () => otevri({ id: "disky", nazev: "Disky" }))
+        ] : [])
       );
     }
     casti.forEach((cast, poradi) => {
@@ -1382,8 +1730,9 @@ function nactiNapovedu() {
       seznam.append(tlacitko);
     });
     oknoTelo.replaceChildren(el("div", { class: "napoveda na-sirku" }, [seznam, vypis]));
-    if (casti.length) ukaz(0);
+    if (casti.length) ukaz(Math.max(0, casti.findIndex((cast) => cast.nazev === vybrana)));
   }).catch((chyba) => {
+    if (okno.classList.contains("skryte") || okno.dataset.nazev !== "Nápověda") return;
     oknoTelo.replaceChildren();
     ukazOknoHlaseni(chyba.message);
   });
@@ -1442,42 +1791,68 @@ async function otevri(polozka) {
   pripravUlozeni(null);
   zavriEdit();
   otevrenaPolozka = polozka;
-  obnovitSekci = panely[polozka.id] || nactiSystem;
+  const nactiPanel = polozka.id === "napoveda" ? () => nactiNapovedu(polozka.kapitola, polozka.vybranaKapitola)
+    : panely[polozka.id] || nactiSystem;
+  obnovitSekci = nactiPanel;
   okno.dataset.nazev = polozka.nazev;
   oknoNazev.textContent = t(polozka.nazev);
   ukazOknoHlaseni("");
   oknoTelo.replaceChildren(el("p", { class: "poznamka na-sirku", text: "Načítám…" }));
   okno.classList.remove("skryte");
   try {
-    await (panely[polozka.id] || nactiSystem)();
+    await nactiPanel();
   } catch (chyba) {
     oknoTelo.replaceChildren();
     ukazOknoHlaseni(chyba.message);
   }
 }
 
+function doporucNapoveduDisku(polozka) {
+  otevriEdit("Disky", el("div", {}, [
+    el("p", { class: "poznamka", text: "Než začneš pracovat s disky, doporučujeme přečíst si nápovědu." }),
+    el("div", { class: "akce" }, [
+      tlacitkoAkce("Otevřít nápovědu k diskům", () => otevri({ id: "napoveda", nazev: "Nápověda", kapitola: "Disky" })),
+      tlacitkoAkce("Pokračovat do správy disků", () => otevri(polozka))
+    ])
+  ]), { male: true });
+  pripravUlozeni(null);
+}
+
 let prehledBeh = 0;
 
 function textDiskuPrehledu(disk) {
-  if (disk.poznamka && !disk.volno && !disk.smart) return disk.poznamka;
+  if (disk.poznamka && !disk.volno && !disk.smart && !(disk.smart_radky || []).length) return [disk.poznamka];
   const casti = [];
   if (disk.volno) casti.push("volno " + disk.volno);
-  if (disk.smart) {
+  if (disk.poznamka) casti.push(disk.poznamka);
+  if (disk.skladani_rychlost) casti.push("Rychlost " + disk.skladani_rychlost + ".");
+  if (disk.skladani_zbyva) casti.push("Zbývá " + disk.skladani_zbyva + ".");
+  if ((disk.smart_radky || []).length) {
+    disk.smart_radky.forEach((radek) => casti.push(radek));
+  } else if (disk.smart) {
     casti.push(disk.smart_cele ? disk.smart : (disk.smart === "nejde přečíst" ? "SMART nejde přečíst" : "SMART " + disk.smart));
   }
-  if (disk.poznamka && !disk.volno) casti.push(disk.poznamka);
-  return casti.join(" · ") || "—";
+  return casti.length ? casti : ["—"];
 }
 
 function radekPrehleduPlochy(nazev, hodnota) {
+  const hodnoty = Array.isArray(hodnota) ? hodnota : [hodnota || "—"];
   return el("p", { class: "prehled-radek" }, [
     el("span", { class: "prehled-nazev", text: nazev }),
-    el("span", { text: hodnota || "—" })
+    ...hodnoty.map((text) => el("span", { text: text || "—" }))
   ]);
 }
 
 let prehledCasovac = 0;
 let prehledMereniBezi = false;
+let prehledSkladaniCasovac = 0;
+
+function zastavObnovuPrehledu() {
+  if (prehledSkladaniCasovac) {
+    clearTimeout(prehledSkladaniCasovac);
+    prehledSkladaniCasovac = 0;
+  }
+}
 
 function textPrenosu(data) {
   return "čtení " + (data.cteni || "0") + " · zápis " + (data.zapis || "0");
@@ -1498,6 +1873,7 @@ function zastavMereni() {
     clearInterval(prehledCasovac);
     prehledCasovac = 0;
   }
+  zastavObnovuPrehledu();
 }
 
 function spustMereni() {
@@ -1549,6 +1925,12 @@ async function nactiPrehled() {
     (data.disky || []).forEach((disk) => radky.push(radekPrehleduPlochy(disk.nazev, textDiskuPrehledu(disk))));
     box.replaceChildren(...radky);
     spustMereni();
+    zastavObnovuPrehledu();
+    if ((data.disky || []).some((disk) => disk.skladani) && plochaJeVolna()) {
+      prehledSkladaniCasovac = setTimeout(() => {
+        nactiPrehled().catch(() => {});
+      }, 3000);
+    }
   } catch (chyba) {
     if (beh !== prehledBeh) return;
     box.textContent = t(chyba.message || "Přehled teď nejde načíst.");
@@ -1589,7 +1971,8 @@ function ukazPlochu(ucet, polozky, spravce, verze, vystaveno) {
         window.open("https://7ruzi.cz/grosistudio", "_blank", "noopener,noreferrer,width=1200,height=800");
         return;
       }
-      otevri(polozka);
+      if (polozka.id === "disky") doporucNapoveduDisku(polozka);
+      else otevri(polozka);
     });
     ikony.append(tlacitko);
   });
@@ -1615,14 +1998,18 @@ async function nacti() {
     return;
   }
   ukazZnacku(stav.znacka);
+  udajeStroje = {
+    jmeno: stav.jmeno || "",
+    adresa: stav.adresa || "",
+    rezim: stav.rezim || ""
+  };
   if (!stav.prihlasen) {
     ukazVstup(false);
     odeslat.disabled = false;
     return false;
   }
   if (stav.zmenit_heslo) {
-    ukazVstup(true);
-    odeslat.disabled = false;
+    ukazVstup(true, stav.pravidla_hesla);
     return false;
   }
   if (!stav.spravce) {
@@ -1630,13 +2017,21 @@ async function nacti() {
     odeslat.disabled = false;
     return false;
   }
-  const plochaOdpoved = await fetch("/api/plocha", { cache: "no-store" }).then((odpoved) => odpoved.json());
-  ukazPlochu(stav.ucet, plochaOdpoved.polozky || [], true, stav.verze, stav.vystaveno);
+  try {
+    const plochaOdpoved = await api("/api/plocha");
+    ukazPlochu(stav.ucet, plochaOdpoved.polozky || [], true, stav.verze, stav.vystaveno);
+  } catch (chyba) {
+    ukazVstup(false);
+    ukazHlaseni(chyba.message || "PISM teď neodpovídá.");
+    odeslat.disabled = false;
+  }
   return false;
 }
 
 formular.addEventListener("submit", async (udalost) => {
   udalost.preventDefault();
+  const meniHeslo = zmenaHesla;
+  if (meniHeslo && !aktualizujKontroluHesla()) return;
   ukazHlaseni("");
   if (!zmenaHesla && !ucetVstup.value.trim()) {
     ukazHlaseni("Napiš účet.");
@@ -1646,6 +2041,10 @@ formular.addEventListener("submit", async (udalost) => {
   const telo = zmenaHesla
     ? { heslo: heslo.value, znovu: znovu.value }
     : { ucet: ucetVstup.value.trim(), heslo: heslo.value };
+  if (meniHeslo) {
+    ukladamPrvniHeslo = true;
+    odeslat.disabled = true;
+  }
   let data;
   try {
     data = await fetch(adresa, {
@@ -1654,10 +2053,11 @@ formular.addEventListener("submit", async (udalost) => {
       body: JSON.stringify(telo)
     }).then((odpoved) => odpoved.json());
   } catch (chyba) {
-    ukazHlaseni("PISM teď neodpovídá. Spusť ho znovu.");
-    return;
+    data = { ok: false, hlaseni: "PISM teď neodpovídá. Spusť ho znovu." };
   }
+  if (meniHeslo) ukladamPrvniHeslo = false;
   if (!data.ok) {
+    if (meniHeslo) aktualizujKontroluHesla();
     ukazHlaseni(data.hlaseni || "Nepovedlo se.");
     return;
   }
@@ -1720,14 +2120,11 @@ function pouzijJazyk(kod) {
   nakresliJazyk();
   prelozPevne();
   if (!vstup.classList.contains("skryte")) {
-    nadpis.textContent = t(zmenaHesla ? "Změna hesla" : "Přihlášení");
-    popis.textContent = t(zmenaHesla
-      ? "Výchozí heslo musíš hned změnit. Nové heslo má mít aspoň 8 znaků. Dokud ho nezměníš, do PISM se nedostaneš."
-      : "Napiš účet a heslo.");
-    odeslat.textContent = t(zmenaHesla ? "Uložit heslo" : "Vstoupit");
     nastavUkazani(heslo, hesloUkaz, heslo.type === "text");
     nastavUkazani(znovu, znovuUkaz, znovu.type === "text");
     ukazHlaseni("");
+    prelozVstup();
+    ukazStroj();
     return;
   }
   const polozka = !okno.classList.contains("skryte") ? otevrenaPolozka : null;
@@ -1767,8 +2164,12 @@ async function odhlasit() {
 
 document.querySelector("#odhlasit").addEventListener("click", odhlasit);
 vstupOdhlasit.addEventListener("click", odhlasit);
+vstupObnovit.addEventListener("click", () => otevriZalohu(true));
 hesloUkaz.addEventListener("click", () => prepniUkazani(heslo, hesloUkaz));
 znovuUkaz.addEventListener("click", () => prepniUkazani(znovu, znovuUkaz));
+formular.addEventListener("input", aktualizujKontroluHesla);
+formular.addEventListener("change", aktualizujKontroluHesla);
+window.addEventListener("pageshow", aktualizujKontroluHesla);
 
 document.querySelector("#napajeni").addEventListener("click", (udalost) => {
   udalost.stopPropagation();
@@ -1824,10 +2225,7 @@ oknoZavrit.addEventListener("click", () => {
   odejitZPrehledu();
 });
 
-editZavrit.addEventListener("click", () => {
-  if (cekaNaUlozeni) return;
-  odejitSUlozenim();
-});
+editZavrit.addEventListener("click", zavriRozpracovanyEdit);
 
 document.addEventListener("keydown", (udalost) => {
   if (udalost.key !== "Escape" || cekaNaUlozeni) return;
@@ -1840,7 +2238,7 @@ document.addEventListener("keydown", (udalost) => {
     menu.classList.add("skryte");
     return;
   }
-  if (!edit.classList.contains("skryte")) odejitSUlozenim();
+  if (!edit.classList.contains("skryte")) zavriRozpracovanyEdit();
   else if (!okno.classList.contains("skryte")) odejitZPrehledu();
 });
 

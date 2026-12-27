@@ -142,7 +142,7 @@ roztahni_kartu
 hlaska "Instaluji potřebné balíčky. Je potřeba internet." "Installing the needed packages. Internet is required."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 samba smartmontools mdadm curl ca-certificates tar openssl
+apt-get install -y python3 python3-cryptography samba smartmontools mdadm curl ca-certificates tar openssl
 
 if [ "$VETRAK" = "1" ]; then
   if ! apt-get install -y python3-rpi.gpio; then
@@ -178,6 +178,8 @@ if ! openssl dgst -sha256 -verify "$ZDROJ/pism.pub" -signature "$KOREN/otisk.sig
   hlaska "Podpis PISM nesedí. Nic dalšího se nemění." "The PISM signature does not match. Nothing further was changed."
   exit 1
 fi
+LICENCE="GrosiStudia License"
+LICENCE_OVERENA=0
 while read -r otisk cesta; do
   [ -z "${otisk:-}" ] && continue
   case "$otisk" in \#*) continue ;; esac
@@ -186,11 +188,19 @@ while read -r otisk cesta; do
     hlaska "Stažený PISM nesedí s podpisem. Nic dalšího se nemění." "The downloaded PISM does not match the signature. Nothing further was changed."
     exit 1
   fi
+  if [ "$cesta" = "$LICENCE" ]; then
+    LICENCE_OVERENA=1
+  fi
 done < "$KOREN/otisk.txt"
+if [ "$LICENCE_OVERENA" -ne 1 ]; then
+  hlaska "Instalace nenašla ověřený soubor licence." "The installation did not find a verified license file."
+  exit 1
+fi
 
 hlaska "Připravuji služby." "Preparing the services."
 install -d -m 755 "$CIL" "$CIL/web"
 install -d -m 700 "$DATA"
+install -m 644 "$KOREN/$LICENCE" "$CIL/$LICENCE"
 
 if [ -f /home/pi/pism/data/uzivatele.json ] && [ ! -f "$DATA/uzivatele.json" ]; then
   cp -a /home/pi/pism/data/. "$DATA/"
@@ -206,7 +216,7 @@ fi
 
 for soubor in \
   server.py stroj.py raid.py dar.py napoveda.py cas.py sdileni.py sit.py vetrak.py aktualizace.py \
-  pomoc.py pism.pub pism-sit pism.service pism-web.service pism-pomoc.service pism-vetrak.service pism-sit.service grosistudio-logo.png
+  pomoc.py zaloha.py pism.pub pism-sit pism.service pism-web.service pism-pomoc.service pism-vetrak.service pism-sit.service grosistudio-logo.png
 do
   if [ -f "$ZDROJ/$soubor" ]; then
     install -m 644 "$ZDROJ/$soubor" "$CIL/$soubor"

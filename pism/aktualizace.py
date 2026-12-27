@@ -43,11 +43,13 @@ SOUBORY = (
     "pism-vetrak.service",
     "pism-sit.service",
     "pomoc.py",
+    "zaloha.py",
     "pism.pub",
     "grosistudio-logo.png",
 )
 WEB = ("index.html", "app.js", "style.css", "preklad.js")
 STARE = ("licence.py", "licence_klic.py")
+LICENCE = "GrosiStudia License"
 _zamek = threading.Lock()
 
 
@@ -140,7 +142,7 @@ def _over_otisk(koren):
             raise stroj.StrojChyba("Aktualizace se nepovedla. Tahle verze zůstala.")
         nalezene.add(jmeno.replace("\\", "/"))
     vetev = stroj.slozka_programu()
-    povinne = ["verze.txt"]
+    povinne = ["verze.txt", LICENCE]
     for jmeno in SOUBORY:
         if (koren / vetev / jmeno).is_file():
             povinne.append(f"{vetev}/{jmeno}")
@@ -213,7 +215,7 @@ def texty():
     return {"vety": vety, "lze": _novejsi(nova, stroj.VERZE), "nova": nova}
 
 
-def _kopiruj(zdroj, cil):
+def _kopiruj(zdroj, cil, licence=None):
     cil.mkdir(parents=True, exist_ok=True)
     (cil / "web").mkdir(exist_ok=True)
     for jmeno in SOUBORY:
@@ -222,6 +224,11 @@ def _kopiruj(zdroj, cil):
             shutil.copy2(odkud, cil / jmeno)
     for jmeno in WEB:
         shutil.copy2(zdroj / "web" / jmeno, cil / "web" / jmeno)
+    soubor_licence = licence if licence is not None else zdroj / LICENCE
+    if soubor_licence.is_file():
+        shutil.copy2(soubor_licence, cil / LICENCE)
+    else:
+        (cil / LICENCE).unlink(missing_ok=True)
     sit = cil / "pism-sit"
     if sit.is_file():
         sit.chmod(0o755)
@@ -330,7 +337,7 @@ def _hlidac():
         radky.append(
             f'[ -f "{ZALOHA / jmeno}" ] && cp "{ZALOHA / jmeno}" "{KORENOVA / jmeno}"'
         )
-    for jmeno in STARE:
+    for jmeno in (*STARE, LICENCE):
         radky.append(
             f'if [ -f "{ZALOHA / jmeno}" ]; then cp "{ZALOHA / jmeno}" "{KORENOVA / jmeno}"; else rm -f "{KORENOVA / jmeno}"; fi'
         )
@@ -407,10 +414,15 @@ def proved():
         if not _novejsi(nova, stroj.VERZE):
             raise stroj.StrojChyba("Novější PISM není.")
         _preloz(zdroj)
+        if (zdroj / "zaloha.py").is_file():
+            try:
+                subprocess.run(["/usr/bin/python3", "-c", "import cryptography"], check=True, capture_output=True)
+            except subprocess.CalledProcessError:
+                stroj._balicek("python3-cryptography")
         _kopiruj(KORENOVA, ZALOHA)
         _zalohuj_stare()
         try:
-            _kopiruj(zdroj, KORENOVA)
+            _kopiruj(zdroj, KORENOVA, licence=zdroj.parent / LICENCE)
             _smaz_stare(KORENOVA)
             _jednotky(KORENOVA)
         except Exception as chyba:

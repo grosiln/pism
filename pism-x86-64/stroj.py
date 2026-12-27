@@ -7,16 +7,18 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
-VERZE = "1.4"
-VYSTAVENO = "22. 12. 2026"
+VERZE = "1.6"
+VYSTAVENO = "27. 12. 2026"
 MISTO = Path("/srv/pism")
 SLOZKY_DIR = MISTO / "slozky"
 DALSI_KOREN = Path("/srv/pism-dalsi")
 ZNACKA_DALSI = "PISMDISK"
+ZNACKA_PRIPOJENEHO = "# pism-dalsi-pripojeny"
 VETEV = "pc"
 KORENOVA = Path(__file__).resolve().parent
 DATA = Path("/var/lib/pism") if KORENOVA == Path("/opt/pism") else KORENOVA / "data"
@@ -105,6 +107,7 @@ def _lidske(bajty):
 
 def _blokova():
     sloupce = (
+        "NAME,SIZE,TYPE,TRAN,MODEL,MOUNTPOINT,MOUNTPOINTS,FSTYPE,LABEL,UUID,SERIAL,WWN",
         "NAME,SIZE,TYPE,TRAN,MODEL,MOUNTPOINT,FSTYPE,LABEL,UUID,SERIAL,WWN",
         "NAME,SIZE,TYPE,TRAN,MODEL,MOUNTPOINT,FSTYPE,LABEL,UUID,SERIAL",
         "NAME,SIZE,TYPE,TRAN,MODEL,MOUNTPOINT,FSTYPE,LABEL,UUID",
@@ -186,6 +189,136 @@ def je_podporovany_vetrak():
     return VETEV == "arm" and "Raspberry Pi 4" in _model_stroje()
 
 
+PINY_VETRAKU = (
+    3, 5, 7, 8, 10, 11, 12, 13, 15, 16, 18, 19, 21, 22, 23, 24, 26,
+    29, 31, 32, 33, 35, 36, 37, 38, 40,
+)
+SOUBOR_VETRAKU = DATA / "vetrak.json"
+STAV_VETRAKU = Path("/run/pism-vetrak")
+VYCHOZI_KRIVKA = (
+    {"teplota": 40, "procent": 30},
+    {"teplota": 50, "procent": 50},
+    {"teplota": 60, "procent": 75},
+    {"teplota": 70, "procent": 100},
+)
+
+
+def _vychozi_vetrak():
+    return {
+        "pin": 8,
+        "rezim": "krivka",
+        "procent": 70,
+        "krivka": [dict(krok) for krok in VYCHOZI_KRIVKA],
+    }
+
+
+def _nacti_vetrak():
+    vychozi = _vychozi_vetrak()
+    if not SOUBOR_VETRAKU.is_file():
+        return vychozi
+    try:
+        data = json.loads(SOUBOR_VETRAKU.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return vychozi
+    if not isinstance(data, dict):
+        return vychozi
+    pin = data.get("pin")
+    rezim = str(data.get("rezim") or "")
+    procent = data.get("procent")
+    krivka = data.get("krivka")
+    if pin in PINY_VETRAKU:
+        vychozi["pin"] = pin
+    if rezim in ("rucne", "krivka"):
+        vychozi["rezim"] = rezim
+    if isinstance(procent, int) and procent in range(0, 101, 10):
+        vychozi["procent"] = procent
+    if isinstance(krivka, list) and krivka:
+        kroky = []
+        for krok in krivka:
+            if not isinstance(krok, dict):
+                continue
+            try:
+                teplota = int(krok.get("teplota"))
+                vykon = int(krok.get("procent"))
+            except (TypeError, ValueError):
+                continue
+            if 20 <= teplota <= 90 and vykon in range(0, 101, 10):
+                kroky.append({"teplota": teplota, "procent": vykon})
+        if kroky:
+            vychozi["krivka"] = sorted(kroky, key=lambda krok: krok["teplota"])
+    return vychozi
+
+
+def _stav_behu_vetraku():
+    try:
+        casti = STAV_VETRAKU.read_text(encoding="ascii").split()
+        teplota = casti[0] if casti else ""
+        procent = int(casti[1]) if len(casti) > 1 else 0
+        return teplota, procent
+    except (OSError, ValueError, IndexError):
+        return "", 0
+
+
+def vetrak_stav():
+    if not je_podporovany_vetrak():
+        raise StrojChyba("Na tomto zařízení není dostupné.")
+    nastaveni = _nacti_vetrak()
+    teplota, procent = _stav_behu_vetraku()
+    return {
+        "pin": nastaveni["pin"],
+        "piny": list(PINY_VETRAKU),
+        "rezim": nastaveni["rezim"],
+        "procent": nastaveni["procent"],
+        "krivka": nastaveni["krivka"],
+        "teplota": teplota,
+        "ted": procent,
+    }
+
+
+def nastav_vetrak(pin, rezim, procent, krivka):
+    if not je_podporovany_vetrak():
+        raise StrojChyba("Na tomto zařízení není dostupné.")
+    try:
+        pin = int(pin)
+        procent = int(procent)
+    except (TypeError, ValueError):
+        raise StrojChyba("Nastavení větráku není platné.")
+    rezim = str(rezim or "")
+    if pin not in PINY_VETRAKU:
+        raise StrojChyba("Tenhle pin pro větrák nejde použít.")
+    if rezim not in ("rucne", "krivka"):
+        raise StrojChyba("Vyber ruční ovládání, nebo křivku.")
+    if procent not in range(0, 101, 10):
+        raise StrojChyba("Otáčky jdou nastavit po 10 %.")
+    kroky = []
+    videne = set()
+    if not isinstance(krivka, list) or not krivka:
+        raise StrojChyba("Křivka musí mít aspoň jeden stupeň.")
+    for krok in krivka:
+        if not isinstance(krok, dict):
+            raise StrojChyba("Křivka není platná.")
+        try:
+            teplota = int(krok.get("teplota"))
+            vykon = int(krok.get("procent"))
+        except (TypeError, ValueError):
+            raise StrojChyba("Křivka není platná.")
+        if teplota < 20 or teplota > 90:
+            raise StrojChyba("Teplota v křivce má být od 20 do 90 °C.")
+        if vykon not in range(0, 101, 10):
+            raise StrojChyba("Otáčky jdou nastavit po 10 %.")
+        if teplota in videne:
+            raise StrojChyba("Každý stupeň křivky musí mít jinou teplotu.")
+        videne.add(teplota)
+        kroky.append({"teplota": teplota, "procent": vykon})
+    kroky.sort(key=lambda krok: krok["teplota"])
+    DATA.mkdir(parents=True, exist_ok=True)
+    SOUBOR_VETRAKU.write_text(
+        json.dumps({"pin": pin, "rezim": rezim, "procent": procent, "krivka": kroky}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return vetrak_stav()
+
+
 def slozka_programu():
     return "pism" if VETEV == "arm" else "pism-x86-64"
 
@@ -206,8 +339,7 @@ def _je_system(zarizeni, swapy=None):
     if swapy is None:
         swapy = _nacti_swapy()
     for dite in _potomci(zarizeni):
-        misto = str(dite.get("mountpoint") or "")
-        if misto in {"/", "/boot", "/boot/efi", "/boot/firmware"} or misto.startswith("/boot/"):
+        if any(misto in {"/", "/boot"} or misto.startswith("/boot/") for misto in _pripoje_bloku(dite)):
             return True
         if str(dite.get("fstype") or "") == "swap":
             return True
@@ -219,15 +351,13 @@ def _je_system(zarizeni, swapy=None):
 
 def _ma_chraneny_pripoj(zarizeni):
     for dite in _potomci(zarizeni):
-        misto = str(dite.get("mountpoint") or "")
-        if not misto:
-            continue
-        if misto in {"/", "/boot", "/boot/efi", "/boot/firmware", "/home", "/usr", "/var", "/etc"}:
-            return True
-        if misto.startswith(("/boot/", "/home/", "/usr/", "/var/", "/etc/")):
-            return True
-        if misto == "/srv" or (misto.startswith("/srv/") and not misto.startswith("/srv/pism")):
-            return True
+        for misto in _pripoje_bloku(dite):
+            if misto in {"/", "/boot", "/home", "/usr", "/var", "/etc"}:
+                return True
+            if misto.startswith(("/boot/", "/home/", "/usr/", "/var/", "/etc/")):
+                return True
+            if misto == "/srv" or (misto.startswith("/srv/") and not misto.startswith("/srv/pism")):
+                return True
     return False
 
 
@@ -368,6 +498,10 @@ def _dopln_zrcadlo(seznam):
 
 
 def disky():
+    try:
+        _sdileni.dopln_slozky_z_disku()
+    except Exception:
+        pass
     seznam = []
     datovy = None
     vic_disku = False
@@ -397,6 +531,7 @@ def disky():
             popis["poznamka"] = "Ještě to není datový disk."
         if not systemovy:
             popis["klic"] = "hlavni"
+            popis["lze_formatovat"] = len(oddily) == 1
         seznam.append(popis)
     for dalsi in _seznam_datovych():
         if dalsi["hlavni"]:
@@ -410,6 +545,8 @@ def disky():
             "svazek": True,
             "volno": dalsi["volno"],
             "klic": dalsi["klic"],
+            "pripojeny_oddil": dalsi["pripojeny_oddil"],
+            "lze_formatovat": dalsi["lze_formatovat"],
         })
     seznam.sort(key=lambda polozka: 0 if polozka.get("systemovy") else 1)
     _dopln_zrcadlo(seznam)
@@ -472,8 +609,208 @@ def _je_dalsi(disk):
     return False
 
 
+def _pripojene_ve_fstab(radky):
+    pripojene = {}
+    for radek in radky:
+        casti = radek.split()
+        if (len(casti) >= 8 and casti[0].startswith("UUID=") and casti[2] == "ext4"
+                and radek.endswith(ZNACKA_PRIPOJENEHO)):
+            uuid = casti[0][5:].lower()
+            if re.fullmatch(r"[0-9a-f-]{36}", uuid) and casti[1] == str(DALSI_KOREN / uuid):
+                pripojene[uuid] = casti[1]
+    return pripojene
+
+
+def _radky_fstab():
+    return FSTAB.read_text(encoding="utf-8").splitlines() if FSTAB.exists() else []
+
+
+def _uloz_fstab_bez_preruseni(radky):
+    fd, docasny = tempfile.mkstemp(prefix=".pism-fstab-", dir=FSTAB.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as soubor:
+            soubor.write("\n".join(radky) + "\n")
+        os.chmod(docasny, FSTAB.stat().st_mode & 0o777 if FSTAB.exists() else 0o644)
+        os.replace(docasny, FSTAB)
+    finally:
+        Path(docasny).unlink(missing_ok=True)
+
+
+def _cteni_zarizeni(jmeno):
+    _beh(["dd", f"if={_cesta_disku(jmeno)}", "of=/dev/null", "bs=4096", "count=1", "status=none"], cas=5)
+
+
+def _otisk_fs(jmeno):
+    try:
+        vysledek = subprocess.run(
+            ["blkid", "-p", "-o", "export", str(_cesta_disku(jmeno))],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as chyba:
+        raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.") from chyba
+    if vysledek.returncode not in {0, 2} or vysledek.stderr.strip():
+        raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+    udaje = dict(radek.split("=", 1) for radek in vysledek.stdout.splitlines() if "=" in radek)
+    return udaje.get("TYPE", ""), udaje.get("UUID", "").lower()
+
+
+def _totoznost_nabidky(disk):
+    try:
+        poradi = (Path("/sys/class/block") / disk["name"] / "diskseq").read_text(encoding="ascii").strip()
+    except OSError:
+        poradi = ""
+    oddily = [list(str(dite.get(klic) or "") for klic in ("name", "type", "size", "fstype", "uuid"))
+              for dite in _potomci(disk)]
+    return [*list(_totoznost(disk)), poradi, sorted(oddily)]
+
+
+def _pripoje_bloku(blok):
+    pripoje = blok.get("mountpoints") or []
+    if isinstance(pripoje, str):
+        pripoje = pripoje.splitlines()
+    return set(filter(None, [blok.get("mountpoint"), *pripoje]))
+
+
+def _ma_slozky_pism(misto):
+    koren = misto / "slozky"
+    if koren.is_symlink() or (koren.exists() and not koren.is_dir()):
+        raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+    if not koren.is_dir():
+        return False
+    with os.scandir(koren) as polozky:
+        return any(p.name != "global" and JMENO_SLOZKY.fullmatch(p.name)
+                   and p.is_dir(follow_symlinks=False) for p in polozky)
+
+
+def _over_cteni_ext4(cesta):
+    misto = Path(tempfile.mkdtemp(prefix="pism-disk-"))
+    pripojeno = False
+    try:
+        _beh(["mount", "-t", "ext4", "-o", "ro,noload,nodev,nosuid,noexec", str(cesta), str(misto)], cas=5)
+        pripojeno = True
+        with os.scandir(misto) as zaznamy:
+            next(zaznamy, None)
+        return _ma_slozky_pism(misto)
+    finally:
+        if pripojeno or misto.is_mount():
+            _beh(["umount", str(misto)], cas=5)
+        misto.rmdir()
+
+
+def _nabidka_disku(disk, zarizeni, pripojene):
+    if not _vhodny_kandidat(disk) or _je_v_poli(disk):
+        return None
+    oddily_disku = [dite for dite in disk.get("children") or [] if dite.get("type") == "part"]
+    oddily = oddily_disku or [disk]
+    spravovany = _ma_svazek_pism(disk) or _je_dalsi(disk)
+    for dite in _potomci(disk):
+        pripoje = _pripoje_bloku(dite)
+        if pripoje and not (pripojene.get(str(dite.get("uuid") or "").lower()) in pripoje
+                            or (dite.get("label") == "PISM" and str(MISTO) in pripoje)
+                            or (dite.get("label") == ZNACKA_DALSI
+                                and any(misto.startswith(str(DALSI_KOREN) + "/") for misto in pripoje))):
+            return None
+        spravovany = spravovany or bool(pripoje)
+    uuidy = [str(dite.get("uuid") or "").lower() for blok in zarizeni for dite in _potomci(blok)
+             if dite.get("type") in {"disk", "part"}]
+    nabidka = {"jmeno": disk["name"], "model": (disk.get("model") or "").strip() or "Neznámý disk",
+               "velikost": _lidske(int(disk["size"])), "pripojeni": _popis_pripojeni(disk.get("tran")),
+               "totoznost": _totoznost_nabidky(disk), "oddily": [], "format": False}
+    try:
+        _cteni_zarizeni(disk["name"])
+        if oddily != [disk]:
+            typ_disku, _ = _otisk_fs(disk["name"])
+            if typ_disku:
+                raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+        for oddil in oddily:
+            if oddil is not disk:
+                _cteni_zarizeni(oddil["name"])
+            typ, uuid = _otisk_fs(oddil["name"])
+            if (typ in CIZI_VRSTVA or typ in {"linux_raid_member", "swap"}
+                    or (oddil.get("fstype") and oddil["fstype"] != typ)):
+                raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+            if typ != "ext4" or _pripoje_bloku(oddil):
+                continue
+            evidovany_uuid = str(oddil.get("uuid") or "").lower()
+            if (not re.fullmatch(r"[0-9a-f-]{36}", uuid) or (evidovany_uuid and evidovany_uuid != uuid)
+                    or uuidy.count(uuid) > int(evidovany_uuid == uuid)
+                    or (uuid in pripojene and Path(pripojene[uuid]).is_mount())):
+                raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+            ma_slozky = _over_cteni_ext4(_cesta_disku(oddil["name"]))
+            if len(oddily_disku) != 1 or not ma_slozky:
+                continue
+            nabidka["oddily"].append({"jmeno": oddil["name"], "uuid": uuid,
+                                      "velikost": _lidske(int(oddil["size"])),
+                                      "nazev": str(oddil.get("label") or "")})
+        if len({oddil["uuid"] for oddil in nabidka["oddily"]}) != len(nabidka["oddily"]):
+            raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+    except (OSError, StrojChyba, ValueError):
+        nabidka["oddily"] = []
+        nabidka["hlaseni"] = "Disk nebo některý jeho oddíl nelze bezpečně přečíst. PISM ho nebude formátovat."
+    else:
+        nabidka["format"] = not spravovany and not nabidka["oddily"]
+        if len(oddily_disku) > 1:
+            nabidka["hlaseni"] = "Disk obsahuje více oddílů. PISM ho nemůže připojit bez přípravy. Pro provoz v PISM musí mít jeden oddíl ext4."
+    return nabidka if nabidka["oddily"] or nabidka["format"] or nabidka.get("hlaseni") else None
+
+
+def disky_k_pridani():
+    zarizeni = _blokova()
+    pripojene = _pripojene_ve_fstab(_radky_fstab())
+    return {"kandidati": [nabidka for disk in zarizeni
+                          if (nabidka := _nabidka_disku(disk, zarizeni, pripojene))]}
+
+
+def _over_nabidku_disku(jmeno, totoznost):
+    zarizeni = _blokova()
+    disk = next((polozka for polozka in zarizeni if polozka.get("name") == jmeno), None)
+    if not disk or not _vhodny_kandidat(disk) or _totoznost_nabidky(disk) != totoznost:
+        raise StrojChyba("Disk se mezitím změnil. Nic se nesmazalo.")
+    nabidka = _nabidka_disku(disk, zarizeni, _pripojene_ve_fstab(_radky_fstab()))
+    if not nabidka or not (nabidka["oddily"] or nabidka["format"]):
+        raise StrojChyba("Disk už není v nabídce. Otevři Přidat disk znovu.")
+    return disk, nabidka
+
+
+def pripoj_datovy_oddil(jmeno, totoznost, oddil, uuid):
+    disk, nabidka = _over_nabidku_disku(jmeno, totoznost)
+    if not any(volba["jmeno"] == oddil and volba["uuid"] == uuid for volba in nabidka["oddily"]):
+        raise StrojChyba("Oddíl se mezitím změnil nebo už není v nabídce.")
+    soucasny = _znovu_ten_disk(disk)
+    if (_totoznost_nabidky(soucasny) != totoznost or _ma_chraneny_pripoj(soucasny) or _je_v_poli(soucasny)
+            or sum(p.get("type") == "part" for p in _potomci(soucasny)) != 1
+            or not any(p.get("name") == oddil and not _pripoje_bloku(p) for p in _potomci(soucasny))
+            or _otisk_fs(oddil) != ("ext4", uuid)):
+        raise StrojChyba("Oddíl se mezitím změnil nebo už není v nabídce.")
+    misto = DALSI_KOREN / uuid
+    misto.mkdir(parents=True, exist_ok=True)
+    if misto.is_symlink() or misto.is_mount() or any(misto.iterdir()):
+        raise StrojChyba("Místo pro připojení oddílu už je obsazené.")
+    volby = "defaults,nofail,noatime,nodev,nosuid,noexec"
+    radky = _radky_fstab()
+    radky = [radek for radek in radky if not (radek.startswith(f"UUID={uuid} ")
+                                             and radek.endswith(ZNACKA_PRIPOJENEHO))]
+    if any(len(casti := radek.split()) >= 2 and not radek.lstrip().startswith("#")
+           and (casti[0].lower() == f"uuid={uuid}" or casti[1] == str(misto)) for radek in radky):
+        raise StrojChyba("Místo pro připojení oddílu už je obsazené.")
+    pripojeno = False
+    try:
+        _beh(["mount", "-t", "ext4", "-o", volby, str(_cesta_disku(oddil)), str(misto)], cas=15)
+        pripojeno = True
+        if not _ma_slozky_pism(misto):
+            raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.")
+        radky.append(f"UUID={uuid} {misto} ext4 {volby} 0 2 {ZNACKA_PRIPOJENEHO}")
+        _uloz_fstab_bez_preruseni(radky)
+    except (OSError, StrojChyba) as chyba:
+        if pripojeno or misto.is_mount():
+            _beh(["umount", str(misto)], cas=10)
+        raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.") from chyba
+    return disky()
+
+
 def _seznam_datovych():
     vysledek = []
+    pripojene = _pripojene_ve_fstab(_radky_fstab())
     for disk in _blokova():
         if disk.get("type") != "disk":
             continue
@@ -484,11 +821,16 @@ def _seznam_datovych():
             velikost = ""
         jmeno = str(disk.get("name") or "")
         for dite in _potomci(disk):
-            if dite.get("type") != "part":
+            if dite.get("type") not in {"part", "disk"}:
                 continue
             label = dite.get("label") or ""
             montaz = dite.get("mountpoint") or ""
             uuid = str(dite.get("uuid") or "").lower()
+            pripoje = _pripoje_bloku(dite)
+            if not uuid:
+                uuid = next((znacka for znacka, misto in pripojene.items() if misto in pripoje), "")
+            if pripojene.get(uuid) in pripoje:
+                montaz = pripojene[uuid]
             if label == "PISM" and montaz == str(MISTO):
                 vysledek.append({
                     "klic": "hlavni",
@@ -501,7 +843,8 @@ def _seznam_datovych():
                     "uuid": uuid,
                     "pripojeni": _popis_pripojeni(disk.get("tran")),
                 })
-            elif label == ZNACKA_DALSI and uuid and montaz.startswith(str(DALSI_KOREN) + "/"):
+            elif uuid and (montaz == pripojene.get(uuid)
+                           or (label == ZNACKA_DALSI and montaz.startswith(str(DALSI_KOREN) + "/"))):
                 vysledek.append({
                     "klic": uuid,
                     "hlavni": False,
@@ -512,6 +855,9 @@ def _seznam_datovych():
                     "jmeno": jmeno,
                     "uuid": uuid,
                     "pripojeni": _popis_pripojeni(disk.get("tran")),
+                    "pripojeny_oddil": dite.get("name") if montaz == pripojene.get(uuid) else "",
+                    "lze_formatovat": montaz != pripojene.get(uuid)
+                    and sum(p.get("type") == "part" for p in _potomci(disk)) == 1,
                 })
     return vysledek
 
@@ -785,16 +1131,15 @@ def _zaloz_dalsi(disk):
     _vlastnik(koren)
 
 
-def vytvor_svazek(jmeno=""):
-    kandidati = _kandidati()
-    if jmeno:
-        vybrany = next((disk for disk in kandidati if disk["jmeno"] == jmeno), None)
-    else:
-        vybrany = kandidati[0] if len(kandidati) == 1 else None
-    if not vybrany:
-        raise StrojChyba("Není disk k dispozici.")
-    blok = _blok_podle_jmena(vybrany["jmeno"])
-    if _seznam_datovych():
+def vytvor_svazek(jmeno, totoznost):
+    blok, nabidka = _over_nabidku_disku(jmeno, totoznost)
+    if not nabidka["format"]:
+        raise StrojChyba("Disk se nesmí formátovat. Otevři Přidat disk znovu.")
+    blok = _znovu_ten_disk(blok)
+    if (_totoznost_nabidky(blok) != totoznost or _ma_chraneny_pripoj(blok) or _je_v_poli(blok)
+            or any(_pripoje_bloku(p) for p in _potomci(blok))):
+        raise StrojChyba("Disk se mezitím změnil. Nic se nesmazalo.")
+    if MISTO.is_mount() or _seznam_datovych() or any("# pism-svazek" in radek for radek in _radky_fstab()):
         _zaloz_dalsi(blok)
     else:
         _zaloz_hlavni(blok)
@@ -900,6 +1245,7 @@ def _datovy_klic(klic):
 
 def formatuj_disk(klic="hlavni"):
     cil, blok = _datovy_klic(klic)
+    _over_format_datoveho(cil, blok)
     _uvolni_slozky({cil["klic"]}, [cil["misto"]], "Disk se nepodařilo naformátovat.")
     try:
         if cil["hlavni"]:
@@ -918,6 +1264,8 @@ def formatuj_disk(klic="hlavni"):
 
 def odeber_disk(klic="hlavni", smazat=False):
     cil, blok = _datovy_klic(klic)
+    if smazat:
+        _over_format_datoveho(cil, blok)
     _uvolni_slozky({cil["klic"]}, [cil["misto"]], "Disk se nepodařilo odebrat.")
     _odeber_mista_z_fstab([cil["misto"]])
     if smazat:
@@ -926,6 +1274,12 @@ def odeber_disk(klic="hlavni", smazat=False):
         except StrojChyba as chyba:
             raise StrojChyba("Disk se nepodařilo smazat.") from chyba
     return disky()
+
+
+def _over_format_datoveho(cil, blok):
+    if (cil.get("pripojeny_oddil") or _ma_chraneny_pripoj(blok) or _je_v_poli(blok)
+            or sum(dite.get("type") == "part" for dite in _potomci(blok)) > 1):
+        raise StrojChyba("Disk se nesmí formátovat. Nejdřív oddíly odeber bez smazání.")
 
 
 def smaz_disk(klic="hlavni"):
@@ -1125,6 +1479,7 @@ def _prepni_jednotku(jednotka, zapnuto, hlaseni):
 
 def sluzby():
     ssh_zap = _jednotka_zapnuta("ssh")
+    samba_zap = _jednotka_zapnuta("smbd")
     ftp_zap = _jednotka_zapnuta("vsftpd")
     return {"polozky": [
         {
@@ -1134,6 +1489,14 @@ def sluzby():
             "zapnuto": ssh_zap,
             "stav": _stav_sluzby(ssh_zap, _jednotka_bezi("ssh")),
             "poznamka": "Když SSH vypneš, z jiného počítače se do zařízení nepřihlásíš, dokud ho zase nezapneš přímo u zařízení.",
+        },
+        {
+            "id": "samba",
+            "nazev": "Samba",
+            "port": 445,
+            "zapnuto": samba_zap,
+            "stav": _stav_sluzby(samba_zap, _jednotka_bezi("smbd")),
+            "poznamka": "Přihlášení stejnými účty jako do PISM. Vidíš jen sdílené složky, ke kterým máš právo. Když Sambu vypneš, složky v síti nebudou. FTPS může běžet dál.",
         },
         {
             "id": "ftp",
@@ -1173,6 +1536,13 @@ def nastav_sluzbu(kod, zapnuto):
     if kod == "ssh":
         zajisti_ssh_zakaz()
         _prepni_jednotku("ssh", zapnuto, "SSH se nepodařilo přepnout.")
+    elif kod == "samba":
+        _prepni_jednotku("smbd", zapnuto, "Sambu se nepodařilo přepnout.")
+        if zapnuto:
+            subprocess.run(["systemctl", "enable", "--now", "nmbd"], capture_output=True)
+            _samba()
+        else:
+            subprocess.run(["systemctl", "disable", "--now", "nmbd"], capture_output=True)
     elif kod == "ftp":
         if zapnuto:
             _priprav_ftp()
@@ -1200,6 +1570,20 @@ def _jadro():
     except OSError:
         return ""
     return f"{druh} {verze}".strip()
+
+
+def _text_vetraku():
+    if not je_podporovany_vetrak():
+        return "Na tomto zařízení není dostupné."
+    nastaveni = _nacti_vetrak()
+    teplota, procent = _stav_behu_vetraku()
+    if nastaveni["rezim"] == "rucne":
+        text = f"Ručně {nastaveni['procent']} % na pinu {nastaveni['pin']}."
+    else:
+        text = f"Podle křivky na pinu {nastaveni['pin']}."
+    if teplota:
+        text += f" Teď {procent} %, {teplota} °C."
+    return text
 
 
 def system():
@@ -1235,7 +1619,7 @@ def system():
         "system": _text_release("PRETTY_NAME"),
         "jadro": _jadro(),
         "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
-        "vetrak": "Na tomto Raspberry Pi 4 se točí podle teploty." if je_podporovany_vetrak() else "Na tomto zařízení není dostupné.",
+        "vetrak": _text_vetraku(),
     }
 
 
@@ -1348,24 +1732,30 @@ def prehled():
             if disk.get("zrcadlo") and disk.get("stav_text"):
                 poznamka = (disk["stav_text"] + (" " + poznamka if poznamka else "")).strip()
             smart_text = ""
+            smart_radky = []
             if disk.get("zrcadlo"):
-                casti_smart = []
                 for clen in disk.get("cleny_disky") or []:
                     model = clen.get("model") or "Neznámý disk"
                     kratce = _kratky_smart(clen.get("klic") or "")
                     if kratce == "nejde přečíst":
-                        casti_smart.append(f"SMART {model} nejde přečíst")
+                        smart_radky.append(f"SMART {model} nejde přečíst")
                     else:
-                        casti_smart.append(f"SMART {model} {kratce}")
-                smart_text = " · ".join(casti_smart)
+                        smart_radky.append(f"SMART {model} {kratce}")
+                smart_text = " · ".join(smart_radky)
             elif not disk.get("klic") or disk.get("klic") == "hlavni":
                 smart_text = _kratky_smart("")
+                if smart_text:
+                    smart_radky.append("SMART nejde přečíst" if smart_text == "nejde přečíst" else "SMART " + smart_text)
             datove_vystup.append({
                 "nazev": nazev,
                 "volno": disk.get("volno") or "",
                 "smart": smart_text,
                 "smart_cele": bool(disk.get("zrcadlo")),
+                "smart_radky": smart_radky,
                 "poznamka": poznamka,
+                "skladani": bool(disk.get("skladani")),
+                "skladani_rychlost": disk.get("skladani_rychlost") or "",
+                "skladani_zbyva": disk.get("skladani_zbyva") or "",
             })
     rychlost = rychlost_site()
     return {
@@ -1408,6 +1798,7 @@ _pravo_kanalu = _sdileni._pravo_kanalu
 _ucty_kanalu = _sdileni._ucty_kanalu
 _samba = _sdileni._samba
 slozky = _sdileni.slozky
+dopln_slozky_z_disku = _sdileni.dopln_slozky_z_disku
 zaloz_slozku = _sdileni.zaloz_slozku
 nastav_pravo = _sdileni.nastav_pravo
 nastav_prava = _sdileni.nastav_prava
