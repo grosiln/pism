@@ -159,7 +159,7 @@ def texty():
                 "Když okno jen otevřeš, nic nezměníš a dáš Zavřít, zavře se hned. Nic se neukládá.",
                 "Při zakládání nebo úpravě účtu Zavřít zahodí neuložené změny. Změny uloží jen Potvrdit a uložit.",
                 "V ostatních oknech, která ukládají při zavření, po změně hodnoty a kliknutí na Zavřít naskočí ukládání. Pak se předchozí stránka znovu načte.",
-                "Smazání složky, odebrání, formát a přidání disku jsou změna. Zavřít samo nic neprovede. Odebrání se potvrdí slovem ODEBRAT. Formát, přidání disku a založení zrcadla slovem SMAZAT.",
+                "Samotné Zavřít nespustí žádnou akci s diskem ani nesmaže složku. Volba Připojit bez mazání zachová data na disku a nevyžaduje napsat SMAZAT. Odebrání disku potvrď slovem ODEBRAT. Při formátování disku nebo zrcadla a při založení zrcadla napiš SMAZAT.",
             ],
         },
         {
