@@ -447,7 +447,7 @@ def pripoj():
     if not _pole_bezi():
         raise stroj.StrojChyba("Zrcadlo není založené.")
     if RAID_MISTO.is_mount():
-        stroj.dopln_slozky_z_disku()
+        _obnov_po_pripojeni()
         return stroj.disky()
     zarizeni = _zarizeni_pole()
     uuid = _znacka(zarizeni)
@@ -457,8 +457,16 @@ def pripoj():
     koren = RAID_MISTO / "slozky"
     koren.mkdir(parents=True, exist_ok=True)
     stroj._vlastnik(koren)
-    stroj.dopln_slozky_z_disku()
+    _obnov_po_pripojeni()
     return stroj.disky()
+
+
+def _obnov_po_pripojeni():
+    if not stroj.dopln_slozky_z_disku():
+        try:
+            stroj._obnov_ftp()
+        except stroj.StrojChyba:
+            pass
 
 
 def _uloz_pole():
@@ -787,4 +795,8 @@ def odeber(smazat=False):
             _obnov_initramfs()
     except stroj.StrojChyba as chyba:
         raise stroj.StrojChyba("Zrcadlo se nepodařilo smazat." if smazat else "Zrcadlo se nepodařilo odebrat.") from chyba
+    try:
+        stroj._obnov_ftp()
+    except stroj.StrojChyba:
+        pass
     return stroj.disky()

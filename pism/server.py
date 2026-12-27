@@ -4,6 +4,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import ssl
@@ -407,6 +408,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, code, obj, cookie=None):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._api_odpoved_zacala = True
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
@@ -506,6 +508,30 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path.startswith("/api/"):
+            self._proved_api(self._proved_get, path)
+        else:
+            self.send_error(404)
+
+    def _proved_api(self, akce, path):
+        self._api_odpoved_zacala = False
+        try:
+            akce(path)
+        except Exception as chyba:
+            if isinstance(chyba, stroj.StrojChyba):
+                kod, hlaseni = 400, str(chyba)
+            else:
+                logging.exception("Chyba požadavku PISM: %s %r", self.command, path)
+                kod, hlaseni = 500, "PISM narazilo na chybu při zpracování požadavku."
+            if self._api_odpoved_zacala:
+                self.close_connection = True
+                return
+            try:
+                self._json(kod, {"ok": False, "hlaseni": hlaseni})
+            except OSError:
+                self.close_connection = True
+
+    def _proved_get(self, path):
         if path == "/api/stav":
             _zajisti_vychoziho_spravce()
             ucet = self._ucet()
@@ -573,10 +599,16 @@ class Handler(BaseHTTPRequestHandler):
         if path in cteni:
             self._proved(cteni[path])
             return
-        self.send_error(404)
+        self._json(404, {"ok": False, "hlaseni": "Tato funkce PISM není dostupná."})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/api/"):
+            self._proved_api(self._prijmi_post, path)
+        else:
+            self.send_error(404)
+
+    def _prijmi_post(self, path):
         data = self._body(4_010_000 if path == "/api/zaloha/obnovit" else 10000)
         if data is None:
             self._json(400, {"ok": False, "hlaseni": "Požadavek se nepovedl."})
@@ -651,7 +683,7 @@ class Handler(BaseHTTPRequestHandler):
             _zapis("spravce " + (self._ucet() or "-") + " " + path)
             self._proved(akce[path])
             return
-        self.send_error(404)
+        self._json(404, {"ok": False, "hlaseni": "Tato funkce PISM není dostupná."})
 
     def _chtej_obnovu(self):
         ucet = self._ucet()
@@ -725,11 +757,7 @@ class Handler(BaseHTTPRequestHandler):
                 _uloz_uzivatele(users)
 
     def _proved(self, funkce):
-        try:
-            vysledek = funkce()
-        except stroj.StrojChyba as chyba:
-            self._json(400, {"ok": False, "hlaseni": str(chyba)})
-            return
+        vysledek = funkce()
         if not isinstance(vysledek, dict):
             vysledek = {}
         self._json(200, {"ok": True, **vysledek})

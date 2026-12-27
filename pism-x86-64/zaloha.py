@@ -720,9 +720,12 @@ def dokoncit_obnovu():
                 if sluzba == "samba" and stav:
                     stroj._samba()
                 stroj.nastav_sluzbu(sluzba, stav)
-    elif soucasne != zaznam.get("pripojeno") and stroj._jednotka_zapnuta("smbd"):
-        stroj._samba()
-    if ftp_ceka and stroj.MISTO.is_mount():
+    elif soucasne != zaznam.get("pripojeno"):
+        if stroj._jednotka_zapnuta("smbd"):
+            stroj._samba()
+        elif sluzby["ftp"] and not ftp_ceka:
+            stroj._obnov_ftp()
+    if ftp_ceka and (dostupne or stroj.MISTO.is_mount()):
         stroj.nastav_sluzbu("ftp", True)
         ftp_ceka = False
     if ocekavane <= dostupne and not ftp_ceka:

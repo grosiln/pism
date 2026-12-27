@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-VERZE = "1.6"
+VERZE = "1.7"
 VYSTAVENO = "27. 12. 2026"
 MISTO = Path("/srv/pism")
 SLOZKY_DIR = MISTO / "slozky"
@@ -807,6 +807,10 @@ def pripoj_datovy_oddil(jmeno, totoznost, oddil, uuid):
         if pripojeno or misto.is_mount():
             _beh(["umount", str(misto)], cas=10)
         raise StrojChyba("Disk nebo některý jeho oddíl nelze bezpečně připojit.") from chyba
+    try:
+        _obnov_ftp()
+    except StrojChyba:
+        pass
     return disky()
 
 
@@ -1275,6 +1279,10 @@ def odeber_disk(klic="hlavni", smazat=False):
             _vycisti_disk(blok, cil["jmeno"])
         except StrojChyba as chyba:
             raise StrojChyba("Disk se nepodařilo smazat.") from chyba
+    try:
+        _obnov_ftp()
+    except StrojChyba:
+        pass
     return disky()
 
 
@@ -1520,9 +1528,9 @@ def obnov_ftp_po_certifikatu():
     if "# pism" not in text:
         return {}
     try:
-        _priprav_ftp()
+        _priprav_ftp(vyzaduje_disk=False)
     except StrojChyba:
-        pass
+        return {}
     if _jednotka_zapnuta("vsftpd") and not _jednotka_bezi("vsftpd"):
         try:
             _beh(["systemctl", "restart", "vsftpd"])

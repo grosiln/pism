@@ -118,6 +118,7 @@ class TestZalohy(unittest.TestCase):
         stroj.FSTAB.write_text("\n".join(zaloha._radky_disku(self.data["disky"])) + "\n", encoding="utf-8")
         self.data["vetrak"] = stroj._vychozi_vetrak()
         self.data["vetrak"]["rezim"] = "rucne"
+        self.data["sluzby"]["ftp"] = True
         stroj.SOUBOR_VETRAKU.write_bytes(zaloha._json_bajty(self.data["vetrak"]))
         self.patch(zaloha, "_sber_site", return_value=self.data["sit"])
         self.patch(zaloha.cas, "stav", return_value=self.data["cas"])
@@ -146,8 +147,11 @@ class TestZalohy(unittest.TestCase):
         zaloha.dokoncit_obnovu()
         self.assertTrue(zaloha.STAV_OBNOVY.exists())
         self.assertEqual(zaloha._json(zaloha.STAV_OBNOVY)["pripojeno"], [])
+        stroj.nastav_sluzbu.assert_called_once_with("samba", True)
+        stroj.nastav_sluzbu.reset_mock()
         self.patch(stroj, "mista_pro_slozky", return_value=[{"klic": UUID}])
         zaloha.dokoncit_obnovu()
+        stroj.nastav_sluzbu.assert_called_once_with("ftp", True)
         self.assertFalse(zaloha.STAV_OBNOVY.exists())
 
     def test_neplatne_vstupy_a_navrat_zmen(self):
@@ -223,6 +227,40 @@ class TestZalohy(unittest.TestCase):
         stav, odpoved, _ = post("/api/zaloha/stahnout", {"heslo": "kratke"}, puvodni[2])
         self.assertEqual(stav, 400)
         self.assertEqual(odpoved["hlaseni"], "Heslo k záloze musí mít alespoň 12 znaků.")
+
+    def test_http_chyby_maji_stav_a_hlaseni(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.ucty.write_bytes(zaloha._json_bajty({"admin": zaznam(PUVODNI)}))
+
+        def pozadavek(metoda, cesta, data=None, cookie=""):
+            h = http.client.HTTPConnection(*httpd.server_address, timeout=15)
+            try:
+                h.request(metoda, cesta, data, {"Content-Type": "application/json", "Cookie": cookie})
+                odp = h.getresponse()
+                self.assertTrue(odp.getheader("Content-Type").startswith("application/json"))
+                return odp.status, json.loads(odp.read()), (odp.getheader("Set-Cookie") or "").split(";")[0]
+            finally:
+                h.close()
+
+        self.assertEqual(pozadavek("GET", "/api/napoveda")[:2],
+                         (401, {"ok": False, "hlaseni": "Nejsi přihlášen."}))
+        self.assertEqual(pozadavek("POST", "/api/heslo", "{")[:2],
+                         (400, {"ok": False, "hlaseni": "Požadavek se nepovedl."}))
+        stav, _, cookie = pozadavek("POST", "/api/prihlaseni", json.dumps({"ucet": "admin", "heslo": PUVODNI}))
+        self.assertEqual(stav, 200)
+        for metoda in ("GET", "POST"):
+            self.assertEqual(pozadavek(metoda, "/api/neznama", cookie=cookie)[:2],
+                             (404, {"ok": False, "hlaseni": "Tato funkce PISM není dostupná."}))
+
+        self.patch(server, "_udaje_stroje", side_effect=RuntimeError("zkusebni-vnitrni-detail"))
+        with self.assertLogs(level="ERROR") as log:
+            self.assertEqual(pozadavek("GET", "/api/stav")[:2], (500, {
+                "ok": False, "hlaseni": "PISM narazilo na chybu při zpracování požadavku."
+            }))
+        self.assertIn("zkusebni-vnitrni-detail", log.output[0])
 
 
 if __name__ == "__main__":

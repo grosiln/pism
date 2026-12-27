@@ -2,6 +2,7 @@
 """PISM: oddělená správa stroje."""
 
 import json
+import logging
 import os
 import pwd
 import socket
@@ -108,8 +109,10 @@ def volej(modul, funkce, args=None, kwargs=None):
         raise
     except Exception as chyba:
         raise stroj.StrojChyba("Správa stroje teď nejde.") from chyba
-    if not isinstance(odpoved, dict) or not odpoved.get("ok"):
-        raise stroj.StrojChyba(str((odpoved or {}).get("h") or "Správa stroje teď nejde."))
+    if not isinstance(odpoved, dict):
+        raise stroj.StrojChyba("Správa stroje vrátila neplatnou odpověď.")
+    if not odpoved.get("ok"):
+        raise stroj.StrojChyba(str(odpoved.get("h") or "Správa stroje teď nejde."))
     return odpoved.get("v")
 
 
@@ -197,6 +200,7 @@ def _obsluz(spojeni):
         except Exception:
             pass
     except Exception:
+        logging.exception("Neočekávaná chyba ve správě stroje PISM.")
         try:
             _posli(spojeni, {"ok": False, "h": "Správa stroje teď nejde."})
         except Exception:

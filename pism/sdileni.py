@@ -12,7 +12,8 @@ import stroj
 
 _ftp_zamek = threading.RLock()
 
-FTP_KOREN = stroj.MISTO / "ftp"
+FTP_KOREN = Path("/srv/pism-ftps")
+FTP_PUVODNI_KOREN = stroj.MISTO / "ftp"
 FTP_UZIVATELE = Path("/etc/vsftpd/users")
 FTP_SEZNAM = Path("/etc/vsftpd.userlist")
 FTP_CONF = """# pism
@@ -400,14 +401,16 @@ def _mounty_ftp():
         text = Path("/proc/mounts").read_text(encoding="utf-8")
     except OSError as chyba:
         raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.") from chyba
-    koren = str(FTP_KOREN)
+    koreny = (str(FTP_KOREN), str(FTP_PUVODNI_KOREN))
     cile = []
     for line in text.splitlines():
         casti = line.split()
         if len(casti) < 2:
             continue
         cil = casti[1].replace("\\040", " ")
-        if cil == koren or cil.startswith(koren + "/"):
+        if cil in koreny:
+            raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+        if any(cil.startswith(koren + "/") for koren in koreny):
             cile.append(cil)
     return cile
 
@@ -435,6 +438,8 @@ def _odpoj_ftp():
 def _smaz_koren_ftp():
     if _mounty_ftp():
         raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
+    if FTP_KOREN.is_symlink():
+        raise stroj.StrojChyba("Složku pro FTP se nepodařilo odpojit.")
     if not FTP_KOREN.exists():
         return
     for dirpath, dirnames, filenames in os.walk(FTP_KOREN, topdown=False, followlinks=False):
@@ -456,9 +461,10 @@ def _smaz_koren_ftp():
 
 
 def _zapis_ftp_fstab(radky):
-    puvod = stroj.FSTAB.read_text(encoding="utf-8").splitlines() if stroj.FSTAB.exists() else []
-    zustane = [line for line in puvod if "# pism-ftp" not in line]
-    stroj.FSTAB.write_text("\n".join(zustane + radky).rstrip() + "\n", encoding="utf-8")
+    puvod = stroj._radky_fstab()
+    nove = [line for line in puvod if not line.rstrip().endswith("# pism-ftp")] + radky
+    if nove != puvod:
+        stroj._uloz_fstab_bez_preruseni(nove)
 
 
 def _ftp_pripraveno():
@@ -471,15 +477,25 @@ def _ftp_pripraveno():
 
 def _obnov_ftp():
     with _ftp_zamek:
-        _obnov_ftp_ted()
+        try:
+            _obnov_ftp_ted()
+        except OSError as chyba:
+            raise stroj.StrojChyba("FTPS se nepodařilo přepnout.") from chyba
 
 
 def _obnov_ftp_ted():
-    if not _ftp_pripraveno() or not stroj.MISTO.is_mount():
+    if not _ftp_pripraveno():
         return
+    FTP_SEZNAM.write_text("", encoding="utf-8")
+    os.chmod(FTP_SEZNAM, 0o644)
+    bezelo = stroj._jednotka_bezi("vsftpd")
+    if bezelo:
+        stroj._beh(["systemctl", "stop", "vsftpd"])
+    _zapis_ftp_fstab([])
     _odpoj_ftp_ted()
     _smaz_koren_ftp()
     FTP_KOREN.mkdir(parents=True)
+    os.chown(FTP_KOREN, 0, 0)
     os.chmod(FTP_KOREN, 0o755)
     FTP_UZIVATELE.mkdir(parents=True, exist_ok=True)
     for soubor in FTP_UZIVATELE.iterdir():
@@ -514,22 +530,23 @@ def _obnov_ftp_ted():
             if pravo == "cteni":
                 stroj._beh(["mount", "-o", "remount,bind,ro", str(cil)])
                 volby = "bind,ro"
+            volby += f",nofail,x-systemd.requires-mounts-for={zdroj.parent.parent}"
             radky.append(f"{zdroj} {cil} none {volby} 0 0 # pism-ftp")
         (FTP_UZIVATELE / ucet).write_text(f"local_root={domov}\n", encoding="utf-8")
         seznam.append(ucet)
     _zapis_ftp_fstab(radky)
     FTP_SEZNAM.write_text(("\n".join(seznam) + "\n") if seznam else "", encoding="utf-8")
     os.chmod(FTP_SEZNAM, 0o644)
-    if stroj._jednotka_bezi("vsftpd"):
+    if bezelo or stroj._jednotka_zapnuta("vsftpd"):
         try:
-            stroj._beh(["systemctl", "restart", "vsftpd"])
+            stroj._beh(["systemctl", "start", "vsftpd"])
         except stroj.StrojChyba as chyba:
             raise stroj.StrojChyba("FTP se nepodařilo znovu spustit.") from chyba
 
 
-def _priprav_ftp():
-    if not stroj.MISTO.is_mount():
-        raise stroj.StrojChyba("Nejdřív vytvoř svazek na datovém disku.")
+def _priprav_ftp(vyzaduje_disk=True):
+    if vyzaduje_disk and not (stroj.MISTO.is_mount() or stroj.mista_pro_slozky()):
+        raise stroj.StrojChyba("Pro zapnutí FTPS nejdřív připoj datový disk nebo zrcadlo.")
     stroj._balicek("vsftpd")
     Path("/var/run/vsftpd/empty").mkdir(parents=True, exist_ok=True)
     os.chmod(Path("/var/run/vsftpd/empty"), 0o755)
@@ -539,5 +556,4 @@ def _priprav_ftp():
     drop.mkdir(parents=True, exist_ok=True)
     (drop / "pism.conf").write_text("[Service]\nProtectSystem=no\nProtectHome=no\n", encoding="utf-8")
     stroj._beh(["systemctl", "daemon-reload"])
-    with _ftp_zamek:
-        _obnov_ftp_ted()
+    _obnov_ftp()

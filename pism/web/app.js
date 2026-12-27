@@ -413,14 +413,28 @@ async function api(cesta, telo) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(telo)
   };
+  let odpoved;
+  try {
+    odpoved = await fetch(cesta, volby);
+  } catch {
+    throw new Error("PISM teď neodpovídá. Zkontroluj připojení.");
+  }
   let data;
   try {
-    data = await fetch(cesta, volby).then((odpoved) => odpoved.json());
-  } catch (chyba) {
-    throw new Error("PISM teď neodpovídá.");
+    data = await odpoved.json();
+  } catch {
+    // Chybová odpověď od webového serveru nemusí být ve formátu PISM.
   }
-  if (!data.ok) throw new Error(data.hlaseni || "Nepovedlo se.");
-  return data;
+  if (data?.ok === true && odpoved.ok !== false) return data;
+  let hlaseni;
+  if (data?.ok === false && typeof data.hlaseni === "string" && data.hlaseni.trim()) hlaseni = data.hlaseni;
+  else if (odpoved.status === 401) hlaseni = "Nejsi přihlášen.";
+  else if (odpoved.status === 403) hlaseni = "K této akci nemáš oprávnění.";
+  else if (odpoved.status === 404) hlaseni = "Tato funkce PISM není dostupná.";
+  else if (odpoved.status >= 500) hlaseni = "PISM narazilo na chybu při zpracování požadavku.";
+  else if (odpoved.ok === false || data?.ok === false) hlaseni = "PISM požadavek odmítlo.";
+  else hlaseni = "PISM vrátilo neplatnou odpověď.";
+  throw new Error(hlaseni);
 }
 
 function pole(nadpisText, hodnota) {
@@ -1264,7 +1278,7 @@ function otevriSlozku(nazev, prava, ucty) {
     el("div", { class: "akce" }, [ulozit, smazat]),
     varovani,
     potvrdit
-  ]));
+  ]), { ulozitPriZavreni: false });
   const puvodniPrava = volby.map((polozka) => ({ slozka: polozka.slozka.value, ftp: polozka.ftp.value }));
   pripravUlozeni(
     () => api("/api/slozky/prava", { nazev, prava: mapaPrav() }),
@@ -1444,7 +1458,7 @@ async function pockejNaNovouVerzi(cil) {
   let videlMezeru = false;
   for (let krok = 0; krok < 40; krok += 1) {
     try {
-      const stav = await fetch("/api/stav", { cache: "no-store" }).then((odpoved) => odpoved.json());
+      const stav = await api("/api/stav");
       if (stav && stav.ok && cil && stav.verze === cil && (videlMezeru || krok > 3)) return true;
       if (stav && stav.ok && !cil && videlMezeru) return true;
       if (stav && stav.ok && cil && stav.verze !== cil) videlMezeru = true;
@@ -1754,7 +1768,7 @@ function otevriSluzbu(sluzba) {
     ]),
     el("p", { class: "poznamka", text: sluzba.poznamka || "" }),
     ulozit
-  ]));
+  ]), { ulozitPriZavreni: sluzba.id !== "ftp" });
   const puvodniSluzba = !!sluzba.zapnuto;
   pripravUlozeni(
     () => api("/api/sluzby", { id: sluzba.id, zapnuto: zap.checked }),
@@ -1982,7 +1996,7 @@ async function nacti() {
   if (sessionStorage.getItem("pism-po-aktualizaci")) {
     sessionStorage.removeItem("pism-po-aktualizaci");
     try {
-      await fetch("/api/odhlaseni", { method: "POST" });
+      await api("/api/odhlaseni", {});
     } catch (chyba) {
       /* Odhlášení doběhne po načtení. */
     }
@@ -1990,10 +2004,10 @@ async function nacti() {
   odeslat.disabled = true;
   let stav;
   try {
-    stav = await fetch("/api/stav", { cache: "no-store" }).then((odpoved) => odpoved.json());
+    stav = await api("/api/stav");
   } catch (chyba) {
     ukazVstup(false);
-    ukazHlaseni("PISM teď neodpovídá. Spusť ho znovu.");
+    ukazHlaseni(chyba.message);
     odeslat.disabled = false;
     return;
   }
@@ -2047,20 +2061,14 @@ formular.addEventListener("submit", async (udalost) => {
   }
   let data;
   try {
-    data = await fetch(adresa, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(telo)
-    }).then((odpoved) => odpoved.json());
+    data = await api(adresa, telo);
   } catch (chyba) {
-    data = { ok: false, hlaseni: "PISM teď neodpovídá. Spusť ho znovu." };
-  }
-  if (meniHeslo) ukladamPrvniHeslo = false;
-  if (!data.ok) {
+    if (meniHeslo) ukladamPrvniHeslo = false;
     if (meniHeslo) aktualizujKontroluHesla();
-    ukazHlaseni(data.hlaseni || "Nepovedlo se.");
+    ukazHlaseni(chyba.message);
     return;
   }
+  if (meniHeslo) ukladamPrvniHeslo = false;
   await nacti();
   if (data.dar) otevri({ id: "dar", nazev: "Děkuji" });
 });
@@ -2158,7 +2166,18 @@ function pripravJazyk() {
 async function odhlasit() {
   document.querySelector("#napajeni-menu").classList.add("skryte");
   zavriNabidkuJazyka();
-  await fetch("/api/odhlaseni", { method: "POST" });
+  const hlaseni = document.querySelector("#plocha-hlaseni");
+  hlaseni.classList.add("skryte");
+  try {
+    await api("/api/odhlaseni", {});
+  } catch (chyba) {
+    if (plocha.classList.contains("skryte")) ukazHlaseni(chyba.message);
+    else {
+      hlaseni.textContent = t(chyba.message);
+      hlaseni.classList.remove("skryte");
+    }
+    return;
+  }
   await nacti();
 }
 

@@ -2,7 +2,7 @@ The English version is below.
 
 # PISM
 
-**Aktuální verze: 1.6 BETA (27. 12. 2026).** [Přehled změn](https://github.com/grosiln/pism/releases/tag/1.6)
+**Aktuální verze: 1.7 BETA (27. 12. 2026).** [Přehled změn](https://github.com/grosiln/pism/releases/tag/1.7)
 
 PISM je nadstavba pro debian linux LITE jak verzi ARM tak verzi 64bit x86.
 
@@ -40,7 +40,7 @@ apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubuserco
 
 Soubory [priprav.sh](priprav.sh) a [instaluj.sh](instaluj.sh) jsou tu k nahlédnutí.
 
-**Pro přechod z 1.4 na 1.6 BETA použij stejný instalační skript v terminálu jako u nové instalace. Aktualizaci na ploše pro tento přechod nepoužívej.**
+**PISM 1.7 BETA se instaluje i aktualizuje pouze instalačním skriptem v terminálu. Aktualizaci na ploše pro přechod na tuto verzi nepoužívej.**
 
 ## První spuštění
 
@@ -76,7 +76,7 @@ Plné znění licence najdete v souboru [GrosiStudia License](GrosiStudia%20Lice
 
 ---
 
-**Current version: 1.6 BETA (27 December 2026).** [Release notes](https://github.com/grosiln/pism/releases/tag/1.6)
+**Current version: 1.7 BETA (27 December 2026).** [Release notes](https://github.com/grosiln/pism/releases/tag/1.7)
 
 PISM is an add-on for Debian Linux LITE, available for both ARM and 64-bit x86 architectures.
 
@@ -114,7 +114,7 @@ No files need to be copied over. The preparation script installs curl, certifica
 
 The files [priprav.sh](priprav.sh) and [instaluj.sh](instaluj.sh) are here to read.
 
-**To upgrade from 1.4 to 1.6 BETA, run the same installer in the terminal as for a fresh installation. Do not use the desktop updater for this upgrade.**
+**Install or upgrade to PISM 1.7 BETA using the installer script in the terminal. Do not use the desktop updater for this release.**
 
 ## First start
 
